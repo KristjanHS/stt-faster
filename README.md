@@ -4,7 +4,7 @@ Offline speech-to-text for Estonian and English recordings, with speaker labels.
 
 [![CI](https://github.com/KristjanHS/stt-faster/actions/workflows/python-lint-test.yml/badge.svg)](https://github.com/KristjanHS/stt-faster/actions/workflows/python-lint-test.yml) [![Latest release](https://img.shields.io/github/v/release/KristjanHS/stt-faster?sort=semver)](https://github.com/KristjanHS/stt-faster/releases/latest) [![License: MIT](https://img.shields.io/github/license/KristjanHS/stt-faster)](LICENSE)
 
-Predecessor of [transcribe-offline](https://github.com/KristjanHS/transcribe-offline), which is where development continues.
+Predecessor of [transcribe-offline](https://github.com/KristjanHS/transcribe-offline), which rewrites this repo's GUI path as a smaller app that is easier to audit. Development continues there.
 
 ## Quick start
 
@@ -25,9 +25,24 @@ make diarization-model
 - The Windows app runs offline once installed, with no telemetry. A source run downloads the Whisper model on first use ([NOTICE](NOTICE) lists the models).
 - Also runs in Docker, no local Python needed: [docker/README.md](docker/README.md). How the pipeline works: [docs/Transcription_solution.md](docs/Transcription_solution.md).
 
+## How it was built
+
+Claude Code wrote most of this code from written plans, and I reviewed what it produced. The Windows build is where that mattered. The GUI died silently when started from its shortcut, because agent-written startup code called `isatty()` on a stream that `pythonw.exe` leaves as `None`. No test started the GUI without streams, so the fix added one that imports it with both set to `None`. The installer once sat forever on a download that looked finished: `hf-xet` had left range requests hung, so the file had its full length but still held zeros. Setup now kills a download that stops moving and retries it over plain HTTP. I ruled that the app never offers anything that needs a network connection, so speaker labelling ships always installed, from a pinned model checked by hash, with no access token. Earlier agent sessions also left debt, such as duplicated segment collectors and tests that cannot fail, which a cleanup pass is working through. The workflow and agent setup are in [claudeconf](https://github.com/KristjanHS/claudeconf).
+
+<!-- agentic-stats:start -->
+| Metric | Value | Definition |
+|---|---|---|
+| Tests | 388 | static count: lines matching `^\s*(async\s+)?def test_` in `test_*.py`, `*/test_*.py`, `*_test.py` at HEAD, excl. `.claude`; `.each`/parametrized cases count once |
+| CI gates | 6 | workflows triggered on push / pull_request / merge_group; schedule- or dispatch-only ops jobs excluded |
+| Releases | 10 | git tags matching `v*` |
+| ADRs | — | not tracked |
+| Lines | 21158 | scc code lines (no blanks/comments) at HEAD, excl. docs/data formats, `.claude` |
+| In prod since | — | first production deploy (manual) |
+<!-- agentic-stats:end -->
+
 ## Tests
 
-`make unit` runs the 353 unit tests in `tests/unit`. CI (`python-lint-test.yml`) gates on ruff, pyright and the same unit tests. Built with the agent workflow described in [claudeconf](https://github.com/KristjanHS/claudeconf).
+`make unit` runs the 353 unit tests in `tests/unit`. CI (`python-lint-test.yml`) gates on ruff, pyright and the same unit tests.
 
 ## Limits
 
