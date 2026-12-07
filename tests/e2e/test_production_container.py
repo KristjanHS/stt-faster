@@ -162,21 +162,18 @@ def run_docker_with_env(
     # Add sensitive environment variables via --env-file (not visible in command line)
     env_file_path: Path | None = None
     if sensitive_vars:
-        # Create temporary env file
-        env_file = tempfile.NamedTemporaryFile(mode="w", delete=False, suffix=".env")
+        # Never fall back to -e flags: that would put secrets on the docker argv
         try:
-            for key, value in sensitive_vars.items():
-                env_file.write(f"{key}={value}\n")
-            env_file_path = Path(env_file.name)
-            env_file.close()
-            docker_args.extend(["--env-file", str(env_file_path)])
-            logger.debug("Using env-file for sensitive variables: %s", list(sensitive_vars.keys()))
-        except Exception as e:
-            # Fallback to -e flags if env file creation fails (with masking in logs)
-            logger.warning("Failed to create env file, falling back to -e flags: %s", e)
-            for key, value in sensitive_vars.items():
-                docker_args.extend(["-e", f"{key}={value}"])
-            env_file_path = None
+            with tempfile.NamedTemporaryFile(mode="w", delete=False, suffix=".env") as env_file:
+                env_file_path = Path(env_file.name)
+                for key, value in sensitive_vars.items():
+                    env_file.write(f"{key}={value}\n")
+        except OSError as e:
+            if env_file_path is not None:
+                env_file_path.unlink(missing_ok=True)
+            pytest.fail(f"Failed to write env file for sensitive variables: {e}")
+        docker_args.extend(["--env-file", str(env_file_path)])
+        logger.debug("Using env-file for sensitive variables: %s", list(sensitive_vars.keys()))
 
     # Add volume mounts
     if volumes:
