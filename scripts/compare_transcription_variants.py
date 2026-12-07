@@ -135,7 +135,7 @@ def main() -> int:
     # Normalize Windows paths - convert Windows paths to WSL paths if needed
     audio_file_path = args.audio_file
     # Convert Windows paths (%USERPROFILE%) to WSL paths (/mnt/c/Users/...)
-    if audio_file_path.startswith("C:\\") or audio_file_path.startswith("C:/"):
+    if audio_file_path.startswith(("C:\\", "C:/")):
         # Replace C:\ or C:/ with /mnt/c/
         audio_file_path = audio_file_path.replace("C:\\", "/mnt/c/").replace("C:/", "/mnt/c/")
         # Replace backslashes with forward slashes
