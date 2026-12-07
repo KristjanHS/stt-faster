@@ -64,13 +64,26 @@ def test_invalid_env_values_warn_and_keep_defaults(caplog: pytest.LogCaptureFixt
     """A typo'd env value falls back to the default but is no longer silent."""
     with caplog.at_level("WARNING", logger="backend.preprocess.config"):
         preprocess_cfg = PreprocessConfig.from_env(env={"STT_PREPROCESS_TARGET_CH": "two"})
-        transcription_cfg = TranscriptionConfig.from_env(env={"STT_TRANSCRIBE_PATIENCE": "1,5"})
+        transcription_cfg = TranscriptionConfig.from_env(
+            env={"STT_TRANSCRIBE_PATIENCE": "1,5", "STT_TRANSCRIBE_BEAM_SIZE": "seven"}
+        )
 
     assert preprocess_cfg.target_channels is None
     assert transcription_cfg.patience == TranscriptionConfig().patience
+    assert transcription_cfg.beam_size == TranscriptionConfig().beam_size
     messages = [record.getMessage() for record in caplog.records if record.levelname == "WARNING"]
     assert any("STT_PREPROCESS_TARGET_CH" in m and "'two'" in m for m in messages), messages
     assert any("STT_TRANSCRIBE_PATIENCE" in m and "'1,5'" in m for m in messages), messages
+    assert any("STT_TRANSCRIBE_BEAM_SIZE" in m and "'seven'" in m for m in messages), messages
+
+
+def test_target_channels_zero_means_auto_without_warning(caplog: pytest.LogCaptureFixture) -> None:
+    """The Dockerfile's ``STT_PREPROCESS_TARGET_CH=0`` is the documented 'inherit channels' value, not a typo."""
+    with caplog.at_level("WARNING", logger="backend.preprocess.config"):
+        cfg = PreprocessConfig.from_env(env={"STT_PREPROCESS_TARGET_CH": "0"})
+
+    assert cfg.target_channels is None
+    assert [record.getMessage() for record in caplog.records if record.levelname == "WARNING"] == []
 
 
 def test_inspect_audio_parses_ffprobe(tmp_path: Path) -> None:

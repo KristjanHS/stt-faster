@@ -83,17 +83,20 @@ def _env_bool(value: str | None, default: bool) -> bool:
     return value.strip().lower() in _TRUE_VALUES
 
 
-def _parse_int(raw: str | None, default: int) -> int:
+def _parse_int(env: Mapping[str, str], name: str, default: int) -> int:
+    """Read ``env[name]`` as an int; warn and return ``default`` on a rejected value."""
+    raw = env.get(name)
     if raw is None:
         return default
     try:
         return int(raw)
     except ValueError:
+        LOGGER.warning("Ignoring invalid %s=%r (expected an integer); using default %s", name, raw, default)
         return default
 
 
 def _parse_positive_int(env: Mapping[str, str], name: str) -> int | None:
-    """Read ``env[name]`` as a positive int; warn and return ``None`` on a rejected value."""
+    """Read ``env[name]`` as a positive int; ``0`` means auto (``None``); warn and return ``None`` otherwise."""
     raw = env.get(name)
     if raw is None:
         return None
@@ -101,8 +104,10 @@ def _parse_positive_int(env: Mapping[str, str], name: str) -> int | None:
         value: int | None = int(raw)
     except ValueError:
         value = None
-    if value is None or value <= 0:
-        LOGGER.warning("Ignoring invalid %s=%r (expected a positive integer); using the default", name, raw)
+    if value == 0:
+        return None
+    if value is None or value < 0:
+        LOGGER.warning("Ignoring invalid %s=%r (expected a positive integer or 0); using the default", name, raw)
         return None
     return value
 
@@ -245,7 +250,7 @@ class PreprocessConfig:
 
         return cls(
             enabled=_env_enabled(source_env.get(_PREPROCESS_ENABLED_ENV)),
-            target_sample_rate=_parse_int(source_env.get(_PREPROCESS_TARGET_SR_ENV), 16_000),
+            target_sample_rate=_parse_int(source_env, _PREPROCESS_TARGET_SR_ENV, 16_000),
             target_channels=_parse_positive_int(source_env, _PREPROCESS_TARGET_CH_ENV),
             temp_dir=source_env.get(_PREPROCESS_TMP_ENV),
             output_dir=source_env.get(_PREPROCESS_OUTPUT_DIR_ENV),
@@ -348,7 +353,8 @@ class TranscriptionConfig:
         # Parse VAD parameters, using class defaults
         vad_params = {
             "min_speech_duration_ms": _parse_int(
-                source_env.get(_TRANSCRIBE_VAD_MIN_SPEECH_DURATION_MS_ENV),
+                source_env,
+                _TRANSCRIBE_VAD_MIN_SPEECH_DURATION_MS_ENV,
                 int(default_vad_dict["min_speech_duration_ms"]),
             ),
             "max_speech_duration_s": _parse_float(
@@ -357,11 +363,13 @@ class TranscriptionConfig:
                 float(default_vad_dict["max_speech_duration_s"]),
             ),
             "min_silence_duration_ms": _parse_int(
-                source_env.get(_TRANSCRIBE_VAD_MIN_SILENCE_DURATION_MS_ENV),
+                source_env,
+                _TRANSCRIBE_VAD_MIN_SILENCE_DURATION_MS_ENV,
                 int(default_vad_dict["min_silence_duration_ms"]),
             ),
             "speech_pad_ms": _parse_int(
-                source_env.get(_TRANSCRIBE_VAD_SPEECH_PAD_MS_ENV),
+                source_env,
+                _TRANSCRIBE_VAD_SPEECH_PAD_MS_ENV,
                 int(default_vad_dict["speech_pad_ms"]),
             ),
         }
@@ -371,7 +379,7 @@ class TranscriptionConfig:
 
         return cls(
             beam_size=_parse_int(
-                source_env.get(_TRANSCRIBE_BEAM_SIZE_ENV), cast(int, _get_dataclass_default(cls, "beam_size"))
+                source_env, _TRANSCRIBE_BEAM_SIZE_ENV, cast(int, _get_dataclass_default(cls, "beam_size"))
             ),
             patience=_parse_float(
                 source_env, _TRANSCRIBE_PATIENCE_ENV, cast(float, _get_dataclass_default(cls, "patience"))
@@ -382,7 +390,7 @@ class TranscriptionConfig:
             ),
             task=source_env.get(_TRANSCRIBE_TASK_ENV, cast(str, _get_dataclass_default(cls, "task"))),
             chunk_length=_parse_int(
-                source_env.get(_TRANSCRIBE_CHUNK_LENGTH_ENV), cast(int, _get_dataclass_default(cls, "chunk_length"))
+                source_env, _TRANSCRIBE_CHUNK_LENGTH_ENV, cast(int, _get_dataclass_default(cls, "chunk_length"))
             ),
             vad_filter=_env_bool(
                 source_env.get(_TRANSCRIBE_VAD_FILTER_ENV), cast(bool, _get_dataclass_default(cls, "vad_filter"))
@@ -397,9 +405,7 @@ class TranscriptionConfig:
                 _TRANSCRIBE_TEMPERATURE_INCREMENT_ENV,
                 cast(float, _get_dataclass_default(cls, "temperature_increment_on_fallback")),
             ),
-            best_of=_parse_int(
-                source_env.get(_TRANSCRIBE_BEST_OF_ENV), cast(int, _get_dataclass_default(cls, "best_of"))
-            ),
+            best_of=_parse_int(source_env, _TRANSCRIBE_BEST_OF_ENV, cast(int, _get_dataclass_default(cls, "best_of"))),
             compression_ratio_threshold=_parse_float(
                 source_env,
                 _TRANSCRIBE_COMPRESSION_RATIO_THRESHOLD_ENV,
@@ -426,7 +432,8 @@ class TranscriptionConfig:
                 cast(float, _get_dataclass_default(cls, "repetition_penalty")),
             ),
             no_repeat_ngram_size=_parse_int(
-                source_env.get(_TRANSCRIBE_NO_REPEAT_NGRAM_SIZE_ENV),
+                source_env,
+                _TRANSCRIBE_NO_REPEAT_NGRAM_SIZE_ENV,
                 cast(int, _get_dataclass_default(cls, "no_repeat_ngram_size")),
             ),
             suppress_tokens=source_env.get(
