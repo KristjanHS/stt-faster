@@ -30,40 +30,17 @@ def check_nvidia_driver() -> bool:
         return False
 
 
-def check_cuda_libraries() -> bool:
-    """Check if CUDA libraries are available."""
+def _check_shared_lib(soname: str, label: str) -> bool:
+    """Return whether ``soname`` loads via ctypes, logging the result under ``label``."""
+    import ctypes
+
     try:
-        import ctypes
-
-        # Try to load CUDA runtime library
-        try:
-            ctypes.CDLL("libcudart.so")
-            logger.info("✓ CUDA runtime library (libcudart.so) found")
-            return True
-        except OSError:
-            logger.error("✗ CUDA runtime library (libcudart.so) not found")
-            return False
-    except Exception as e:
-        logger.error(f"✗ Error checking CUDA libraries: {e}")
+        ctypes.CDLL(soname)
+    except OSError:
+        logger.error(f"✗ {label} ({soname}) not found")
         return False
-
-
-def check_cudnn_libraries() -> bool:
-    """Check if cuDNN libraries are available."""
-    try:
-        import ctypes
-
-        # Try to load cuDNN library
-        try:
-            ctypes.CDLL("libcudnn.so")
-            logger.info("✓ cuDNN library (libcudnn.so) found")
-            return True
-        except OSError:
-            logger.error("✗ cuDNN library (libcudnn.so) not found")
-            return False
-    except Exception as e:
-        logger.error(f"✗ Error checking cuDNN libraries: {e}")
-        return False
+    logger.info(f"✓ {label} ({soname}) found")
+    return True
 
 
 def check_ctranslate2() -> bool:
@@ -194,8 +171,8 @@ def main() -> int:
 
     results = {
         "nvidia_driver": check_nvidia_driver(),
-        "cuda_libs": check_cuda_libraries(),
-        "cudnn_libs": check_cudnn_libraries(),
+        "cuda_libs": _check_shared_lib("libcudart.so", "CUDA runtime library"),
+        "cudnn_libs": _check_shared_lib("libcudnn.so", "cuDNN library"),
         "ctranslate2": check_ctranslate2(),
         "faster_whisper": check_faster_whisper(),
         "model_load": test_model_load(),
