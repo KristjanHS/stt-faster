@@ -13,8 +13,6 @@ _REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 
 # Import cycles in backend/ still open; each AI-debt sweep Stage 5.x slice deletes one entry.
 _ALLOWED_CYCLES: set[frozenset[str]] = {
-    frozenset({"backend.run_config", "backend.variants", "backend.variants.executor"}),
-    frozenset({"backend.variants.preprocess_steps", "backend.variants.steps"}),
     frozenset({"backend.components", "backend.processor"}),
 }
 

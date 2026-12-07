@@ -7,7 +7,7 @@ handler functions via `STEP_HANDLERS`. Some step types take a typed
 
 `StepRegistry.create_step(step_type, config)` returns a `Step` ready to call
 `.execute(...)`. The smoke test (`tests/integration/test_every_step_smoke.py`)
-and `backend/variants/preprocess_steps._execute_step_with_registry` are the
+and `backend/variants/preprocess_runner._execute_step_with_registry` are the
 two callers.
 """
 

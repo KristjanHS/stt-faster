@@ -7,7 +7,7 @@ import os
 import time
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 from collections.abc import Callable
 
 from rich import get_console
@@ -16,6 +16,7 @@ from backend.model_config import get_preset
 from backend.preprocess.config import PreprocessConfig
 from backend.preprocess.orchestrator import PreprocessResult
 from backend.progress import REPORTER, ProgressReporter
+from backend.run_config import VariantRunContext
 from backend.transcribe import (
     FLOAT_PRECISION,
     TranscriptionMetrics,
@@ -26,14 +27,8 @@ from backend.transcribe import (
     restrict_languages,
     segment_to_payload,
 )
-from backend.variants.preprocess_steps import create_preprocess_runner
+from backend.variants.preprocess_runner import create_preprocess_runner
 from backend.variants.variant import Variant
-
-# VariantRunContext is imported lazily inside functions to avoid a circular
-# import: backend.run_config imports backend.variants.variant, which triggers
-# backend.variants.__init__, which re-exports execute_variant from this module.
-if TYPE_CHECKING:
-    from backend.run_config import VariantRunContext
 
 LOGGER = logging.getLogger(__name__)
 console = get_console()  # shared with the progress bar's Live; a separate Console bypasses it
@@ -59,8 +54,6 @@ def create_variant_preprocess_runner(
     Returns:
         A function that takes (path: str, config: PreprocessConfig) -> PreprocessResult
     """
-    from backend.run_config import VariantRunContext
-
     ctx = context if context is not None else VariantRunContext()
     datetime_suffix = ctx.datetime_suffix
     output_dir = ctx.output_dir
@@ -195,8 +188,6 @@ def execute_variant(
     Returns:
         Dictionary with variant results in same format as run_variant()
     """
-    from backend.run_config import VariantRunContext
-
     ctx = context if context is not None else VariantRunContext()
     transcribe_baseline = baseline_transcriber if baseline_transcriber is not None else transcribe_with_baseline_params
 

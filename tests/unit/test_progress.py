@@ -242,6 +242,6 @@ def test_format_eta(seconds: float, text: str) -> None:
 
 def test_modules_printing_during_a_file_share_the_bars_console() -> None:
     from backend.cli import db, ui
-    from backend.variants import executor, preprocess_steps
+    from backend.variants import executor, preprocess_runner
 
-    assert all(m.console is get_console() for m in (db, ui, executor, preprocess_steps))
+    assert all(m.console is get_console() for m in (db, ui, executor, preprocess_runner))
