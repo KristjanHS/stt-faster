@@ -56,7 +56,7 @@ from backend.preprocess.orchestrator import PreprocessResult
 from backend.progress import REPORTER, ProgressReporter
 
 if TYPE_CHECKING:
-    from faster_whisper import Segment, TranscriptionInfo
+    from faster_whisper.transcribe import Segment, TranscriptionInfo  # pyright: ignore[reportMissingTypeStubs]
 
 
 LOGGER = logging.getLogger(__name__)
@@ -279,6 +279,9 @@ def pick_model(
 
     Args:
         preset: Model preset name (see PRESETS in model_config.py)
+        resolver: Maps the preset's ModelConfig to a local model path (downloads if needed)
+        loader: ModelLoader used to load the model; a default ModelLoader is created when None
+        tokenizer_loader: Loads the tokenizer for a model path
 
     Returns:
         Loaded WhisperModel instance
@@ -704,12 +707,12 @@ def _build_metrics_payload(
         # Segment statistics
         segment_count=len(segment_payloads),
         no_speech_skips_count=no_speech_skips,  # Always record, even if 0
-        no_speech_skip_windows=no_speech_skip_windows if no_speech_skip_windows else None,
+        no_speech_skip_windows=no_speech_skip_windows or None,
         # Full-config path knows real thresholds, so "matching the rule" == "skipped"
         # (same data as the legacy fields above; populate both per the canonical-field comment
         # at TranscriptionMetrics.no_speech_skips_count).
         segments_matching_no_speech_rule_count=no_speech_skips,
-        segments_matching_no_speech_rule_windows=no_speech_skip_windows if no_speech_skip_windows else None,
+        segments_matching_no_speech_rule_windows=no_speech_skip_windows or None,
     )
 
 

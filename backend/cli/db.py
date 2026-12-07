@@ -39,7 +39,7 @@ def _format_recorded_at(value: Any, tz_offset: timedelta) -> tuple[str, str] | N
     if not isinstance(value, str):
         return None
     try:
-        dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        dt = datetime.fromisoformat(value)
     except ValueError:
         return None
     if dt.tzinfo is None:
@@ -52,7 +52,7 @@ def _format_recorded_at(value: Any, tz_offset: timedelta) -> tuple[str, str] | N
 def _print_run(record: dict[str, Any], timezone: str, tz_offset: timedelta) -> None:
     """Print the full single-run detail view used by ``db show``."""
     formatted = _format_recorded_at(record.get("recorded_at"), tz_offset)
-    utc_str, local_str = formatted if formatted else ("N/A", "N/A")
+    utc_str, local_str = formatted or ("N/A", "N/A")
 
     preprocess = cast("dict[str, Any]", record.get("preprocess") or {})
     model = cast("dict[str, Any]", record.get("model") or {})

@@ -3,14 +3,9 @@ from __future__ import annotations
 from typing import Any, BinaryIO
 from collections.abc import Iterable
 
-class Segment:
-    start: float | None
-    end: float | None
-    text: str
-
-class TranscriptionInfo:
-    language: str | None
-    language_probability: float
+# Not re-exported: the real package's ``__all__`` lacks both, so import them from
+# ``faster_whisper.transcribe`` (resolved from the installed package).
+from faster_whisper.transcribe import Segment, TranscriptionInfo
 
 class WhisperModel:
     def __init__(

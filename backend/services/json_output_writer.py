@@ -22,8 +22,9 @@ class JsonOutputWriter:
             txt_path = base_path.with_suffix(".txt")
             txt_path.parent.mkdir(parents=True, exist_ok=True)
             segments: list[dict[str, Any]] = payload.get("segments", [])
-            with open(txt_path, "w", encoding="utf-8") as f:
-                f.write(format_segments_as_text(segments, include_timestamps=self._include_timestamps))
+            txt_path.write_text(
+                format_segments_as_text(segments, include_timestamps=self._include_timestamps), encoding="utf-8"
+            )
             created_files.append(txt_path)
 
         if format in ("json", "both"):
