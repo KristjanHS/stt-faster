@@ -15,47 +15,12 @@ Usage:
 import argparse
 import logging
 import sys
-from logging.handlers import TimedRotatingFileHandler
 
 from backend.autopilot import DEFAULT_CONFIG_PATH, cmd_autopilot
-from backend.config import setup_logging
-from backend.cli.transcription_commands import cmd_process
+from backend.cli.transcription_commands import cmd_process, configure_logging
 from backend.model_config import PRESET_ALIASES, PRESETS
 
 LOGGER = logging.getLogger(__name__)
-
-
-def _configure_logging(verbose: bool) -> None:
-    """Configure logging levels based on verbosity.
-
-    Args:
-        verbose: If True, show DEBUG logs. If False, show only WARNING+ for noisy modules.
-    """
-    # First, setup base logging from config
-    setup_logging()
-
-    # Then apply CLI-specific overrides
-    if verbose:
-        level = logging.DEBUG
-    else:
-        level = logging.INFO
-        # Reduce noise from internal modules in non-verbose mode
-        logging.getLogger("backend.processor").setLevel(logging.WARNING)
-        logging.getLogger("backend.model_loader").setLevel(logging.WARNING)
-        logging.getLogger("faster_whisper").setLevel(logging.WARNING)
-        # Keep important progress loggers at INFO
-        logging.getLogger("backend.variants.executor").setLevel(logging.INFO)
-        logging.getLogger("backend.variants.preprocess_steps").setLevel(logging.INFO)
-
-    # Update root logger level without resetting handlers
-    root = logging.getLogger()
-    root.setLevel(level)
-
-    # Ensure console handler uses message-only format (file handler keeps full format)
-    for handler in root.handlers:
-        if not isinstance(handler, TimedRotatingFileHandler):
-            # This is a console handler - ensure it uses message-only format
-            handler.setFormatter(logging.Formatter("%(message)s"))
 
 
 def create_parser() -> argparse.ArgumentParser:
@@ -172,7 +137,7 @@ def main() -> int:
     if args.command == "process":
         return cmd_process(args)
     if args.command == "autopilot":
-        _configure_logging(args.verbose)
+        configure_logging(args.verbose)
         return cmd_autopilot(args)
     LOGGER.error("Unknown command: %s", args.command)
     return 1

@@ -133,7 +133,7 @@ def _format_overrides_concise(overrides: dict[str, Any]) -> str:
     return ", ".join(parts)
 
 
-def _configure_logging(verbose: bool) -> None:
+def configure_logging(verbose: bool) -> None:
     """Configure logging levels based on verbosity.
 
     Args:
@@ -495,7 +495,7 @@ def cmd_process(
         Exit code (0 for success, 1 for failure)
     """
     # Configure logging based on verbosity
-    _configure_logging(getattr(args, "verbose", False))
+    configure_logging(getattr(args, "verbose", False))
 
     input_folder = Path(args.input_folder)
 
