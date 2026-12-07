@@ -60,6 +60,19 @@ def test_transcription_config_from_env_defaults() -> None:
     assert "min_speech_duration_ms" in cfg.vad_parameters
 
 
+def test_invalid_env_values_warn_and_keep_defaults(caplog: pytest.LogCaptureFixture) -> None:
+    """A typo'd env value falls back to the default but is no longer silent."""
+    with caplog.at_level("WARNING", logger="backend.preprocess.config"):
+        preprocess_cfg = PreprocessConfig.from_env(env={"STT_PREPROCESS_TARGET_CH": "two"})
+        transcription_cfg = TranscriptionConfig.from_env(env={"STT_TRANSCRIBE_PATIENCE": "1,5"})
+
+    assert preprocess_cfg.target_channels is None
+    assert transcription_cfg.patience == TranscriptionConfig().patience
+    messages = [record.getMessage() for record in caplog.records if record.levelname == "WARNING"]
+    assert any("STT_PREPROCESS_TARGET_CH" in m and "'two'" in m for m in messages), messages
+    assert any("STT_TRANSCRIBE_PATIENCE" in m and "'1,5'" in m for m in messages), messages
+
+
 def test_inspect_audio_parses_ffprobe(tmp_path: Path) -> None:
     fake_audio = tmp_path / "sample.wav"
     fake_audio.write_bytes(b"data")

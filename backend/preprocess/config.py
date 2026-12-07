@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import logging
 import os
 from dataclasses import dataclass, field
 from typing import Any, Final, cast
 from collections.abc import Mapping
+
+LOGGER = logging.getLogger(__name__)
 
 # Preset configurations for loudnorm
 _LOUDNORM_PRESETS: Final[dict[str, dict[str, float]]] = {
@@ -89,24 +92,30 @@ def _parse_int(raw: str | None, default: int) -> int:
         return default
 
 
-def _parse_positive_int(raw: str | None) -> int | None:
+def _parse_positive_int(env: Mapping[str, str], name: str) -> int | None:
+    """Read ``env[name]`` as a positive int; warn and return ``None`` on a rejected value."""
+    raw = env.get(name)
     if raw is None:
         return None
     try:
-        value = int(raw)
+        value: int | None = int(raw)
     except ValueError:
-        return None
-    if value <= 0:
+        value = None
+    if value is None or value <= 0:
+        LOGGER.warning("Ignoring invalid %s=%r (expected a positive integer); using the default", name, raw)
         return None
     return value
 
 
-def _parse_float(raw: str | None, default: float) -> float:
+def _parse_float(env: Mapping[str, str], name: str, default: float) -> float:
+    """Read ``env[name]`` as a float; warn and return ``default`` on a rejected value."""
+    raw = env.get(name)
     if raw is None:
         return default
     try:
         return float(raw)
     except ValueError:
+        LOGGER.warning("Ignoring invalid %s=%r (expected a number); using default %s", name, raw, default)
         return default
 
 
@@ -237,7 +246,7 @@ class PreprocessConfig:
         return cls(
             enabled=_env_enabled(source_env.get(_PREPROCESS_ENABLED_ENV)),
             target_sample_rate=_parse_int(source_env.get(_PREPROCESS_TARGET_SR_ENV), 16_000),
-            target_channels=_parse_positive_int(source_env.get(_PREPROCESS_TARGET_CH_ENV)),
+            target_channels=_parse_positive_int(source_env, _PREPROCESS_TARGET_CH_ENV),
             temp_dir=source_env.get(_PREPROCESS_TMP_ENV),
             output_dir=source_env.get(_PREPROCESS_OUTPUT_DIR_ENV),
             profile=_env_profile(source_env.get(_PREPROCESS_PROFILE_ENV)),
@@ -343,7 +352,8 @@ class TranscriptionConfig:
                 int(default_vad_dict["min_speech_duration_ms"]),
             ),
             "max_speech_duration_s": _parse_float(
-                source_env.get(_TRANSCRIBE_VAD_MAX_SPEECH_DURATION_S_ENV),
+                source_env,
+                _TRANSCRIBE_VAD_MAX_SPEECH_DURATION_S_ENV,
                 float(default_vad_dict["max_speech_duration_s"]),
             ),
             "min_silence_duration_ms": _parse_int(
@@ -364,7 +374,7 @@ class TranscriptionConfig:
                 source_env.get(_TRANSCRIBE_BEAM_SIZE_ENV), cast(int, _get_dataclass_default(cls, "beam_size"))
             ),
             patience=_parse_float(
-                source_env.get(_TRANSCRIBE_PATIENCE_ENV), cast(float, _get_dataclass_default(cls, "patience"))
+                source_env, _TRANSCRIBE_PATIENCE_ENV, cast(float, _get_dataclass_default(cls, "patience"))
             ),
             word_timestamps=_env_bool(
                 source_env.get(_TRANSCRIBE_WORD_TIMESTAMPS_ENV),
@@ -378,35 +388,41 @@ class TranscriptionConfig:
                 source_env.get(_TRANSCRIBE_VAD_FILTER_ENV), cast(bool, _get_dataclass_default(cls, "vad_filter"))
             ),
             vad_threshold=_parse_float(
-                source_env.get(_TRANSCRIBE_VAD_THRESHOLD_ENV), cast(float, _get_dataclass_default(cls, "vad_threshold"))
+                source_env, _TRANSCRIBE_VAD_THRESHOLD_ENV, cast(float, _get_dataclass_default(cls, "vad_threshold"))
             ),
             vad_parameters=vad_params,
             temperature=_parse_temperature(source_env.get(_TRANSCRIBE_TEMPERATURE_ENV), default_temperature),
             temperature_increment_on_fallback=_parse_float(
-                source_env.get(_TRANSCRIBE_TEMPERATURE_INCREMENT_ENV),
+                source_env,
+                _TRANSCRIBE_TEMPERATURE_INCREMENT_ENV,
                 cast(float, _get_dataclass_default(cls, "temperature_increment_on_fallback")),
             ),
             best_of=_parse_int(
                 source_env.get(_TRANSCRIBE_BEST_OF_ENV), cast(int, _get_dataclass_default(cls, "best_of"))
             ),
             compression_ratio_threshold=_parse_float(
-                source_env.get(_TRANSCRIBE_COMPRESSION_RATIO_THRESHOLD_ENV),
+                source_env,
+                _TRANSCRIBE_COMPRESSION_RATIO_THRESHOLD_ENV,
                 cast(float, _get_dataclass_default(cls, "compression_ratio_threshold")),
             ),
             logprob_threshold=_parse_float(
-                source_env.get(_TRANSCRIBE_LOGPROB_THRESHOLD_ENV),
+                source_env,
+                _TRANSCRIBE_LOGPROB_THRESHOLD_ENV,
                 cast(float, _get_dataclass_default(cls, "logprob_threshold")),
             ),
             no_speech_threshold=_parse_float(
-                source_env.get(_TRANSCRIBE_NO_SPEECH_THRESHOLD_ENV),
+                source_env,
+                _TRANSCRIBE_NO_SPEECH_THRESHOLD_ENV,
                 cast(float, _get_dataclass_default(cls, "no_speech_threshold")),
             ),
             length_penalty=_parse_float(
-                source_env.get(_TRANSCRIBE_LENGTH_PENALTY_ENV),
+                source_env,
+                _TRANSCRIBE_LENGTH_PENALTY_ENV,
                 cast(float, _get_dataclass_default(cls, "length_penalty")),
             ),
             repetition_penalty=_parse_float(
-                source_env.get(_TRANSCRIBE_REPETITION_PENALTY_ENV),
+                source_env,
+                _TRANSCRIBE_REPETITION_PENALTY_ENV,
                 cast(float, _get_dataclass_default(cls, "repetition_penalty")),
             ),
             no_repeat_ngram_size=_parse_int(
