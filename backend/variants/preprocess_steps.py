@@ -109,38 +109,16 @@ def volume_with_limiter(
     ffmpeg_loader: Callable[[], Any] = _import_ffmpeg,
 ) -> StepMetrics:
     """Apply volume adjustment with limiter."""
-    ffmpeg = ffmpeg_loader()
-
-    start = time.time()
-    try:
-        stream = ffmpeg.input(str(input_path))  # type: ignore[reportUnknownVariableType, reportUnknownMemberType]
-        # Apply volume adjustment
-        stream = ffmpeg.filter(  # type: ignore[reportUnknownMemberType]
-            stream,  # type: ignore[reportUnknownArgumentType]
-            "volume",
-            volume=f"{volume_db}dB",
-        )
-        # Apply limiter to prevent clipping
-        stream = ffmpeg.filter(  # type: ignore[reportUnknownMemberType]
-            stream,  # type: ignore[reportUnknownArgumentType]
-            "alimiter",
-        )
-        stream = ffmpeg.output(  # type: ignore[reportUnknownVariableType, reportUnknownMemberType]
-            stream,  # type: ignore[reportUnknownArgumentType]
-            str(output_path),
-            ac=target_channels,
-            ar=target_sample_rate,
-            acodec="pcm_s16le",
-        )
-        ffmpeg.run(stream, overwrite_output=True, quiet=True, capture_stdout=True, capture_stderr=True)  # type: ignore[reportUnknownMemberType, reportUnknownArgumentType]
-    except ffmpeg.Error as exc:  # type: ignore[misc]
-        stderr = exc.stderr.decode() if exc.stderr else "unknown error"  # type: ignore[union-attr]
-        raise StepExecutionError("volume_with_limiter", f"ffmpeg failed: {stderr}") from exc
-    except Exception as exc:
-        raise StepExecutionError("volume_with_limiter", f"ffmpeg error: {exc}") from exc
-
-    duration = time.time() - start
-    return StepMetrics(name=f"volume_with_limiter_{volume_db}dB", backend="ffmpeg", duration=duration)
+    return _run_single_filter(
+        input_path=input_path,
+        output_path=output_path,
+        target_sample_rate=target_sample_rate,
+        target_channels=target_channels,
+        filter_chain=[("volume", {"volume": f"{volume_db}dB"}), ("alimiter", {})],
+        step_name="volume_with_limiter",
+        metric_name=f"volume_with_limiter_{volume_db}dB",
+        ffmpeg_loader=ffmpeg_loader,
+    )
 
 
 def peak_normalize_2pass(
@@ -230,42 +208,17 @@ def loudnorm_with_highpass(
     ffmpeg_loader: Callable[[], Any] = _import_ffmpeg,
 ) -> StepMetrics:
     """Apply loudness normalization with highpass filter."""
-    ffmpeg = ffmpeg_loader()
-
-    start = time.time()
-    try:
-        # Get loudnorm params based on preset
-        loudnorm_params = resolve_loudnorm_params(loudnorm_preset)
-
-        stream = ffmpeg.input(str(input_path))  # type: ignore[reportUnknownVariableType, reportUnknownMemberType]
-        # Apply highpass filter first
-        stream = ffmpeg.filter(  # type: ignore[reportUnknownMemberType]
-            stream,  # type: ignore[reportUnknownArgumentType]
-            "highpass",
-            f="80",
-        )
-        # Then apply loudnorm
-        stream = ffmpeg.filter(  # type: ignore[reportUnknownMemberType]
-            stream,  # type: ignore[reportUnknownArgumentType]
-            "loudnorm",
-            **loudnorm_params,  # type: ignore[reportUnknownArgumentType]
-        )
-        stream = ffmpeg.output(  # type: ignore[reportUnknownVariableType, reportUnknownMemberType]
-            stream,  # type: ignore[reportUnknownArgumentType]
-            str(output_path),
-            ac=target_channels,
-            ar=target_sample_rate,
-            acodec="pcm_s16le",
-        )
-        ffmpeg.run(stream, overwrite_output=True, quiet=True, capture_stdout=True, capture_stderr=True)  # type: ignore[reportUnknownMemberType, reportUnknownArgumentType]
-    except ffmpeg.Error as exc:  # type: ignore[misc]
-        stderr = exc.stderr.decode() if exc.stderr else "unknown error"  # type: ignore[union-attr]
-        raise StepExecutionError("loudnorm_with_highpass", f"ffmpeg failed: {stderr}") from exc
-    except Exception as exc:
-        raise StepExecutionError("loudnorm_with_highpass", f"ffmpeg error: {exc}") from exc
-
-    duration = time.time() - start
-    return StepMetrics(name=f"loudnorm_with_highpass_{loudnorm_preset}", backend="ffmpeg", duration=duration)
+    loudnorm_params = resolve_loudnorm_params(loudnorm_preset)
+    return _run_single_filter(
+        input_path=input_path,
+        output_path=output_path,
+        target_sample_rate=target_sample_rate,
+        target_channels=target_channels,
+        filter_chain=[("highpass", {"f": "80"}), ("loudnorm", dict(loudnorm_params))],
+        step_name="loudnorm_with_highpass",
+        metric_name=f"loudnorm_with_highpass_{loudnorm_preset}",
+        ffmpeg_loader=ffmpeg_loader,
+    )
 
 
 def dynaudnorm_only(
@@ -298,42 +251,16 @@ def highlow_aform_loudnorm(
     ffmpeg_loader: Callable[[], Any] = _import_ffmpeg,
 ) -> StepMetrics:
     """Apply high-low audio format loudness normalization."""
-    ffmpeg = ffmpeg_loader()
-
-    start = time.time()
-    try:
-        stream = ffmpeg.input(str(input_path))  # type: ignore[reportUnknownVariableType, reportUnknownMemberType]
-        # Apply highpass and lowpass filtering before loudnorm
-        stream = ffmpeg.filter(  # type: ignore[reportUnknownMemberType]
-            stream,  # type: ignore[reportUnknownArgumentType]
-            "highpass",
-            f="80",
-        )
-        stream = ffmpeg.filter(  # type: ignore[reportUnknownMemberType]
-            stream,  # type: ignore[reportUnknownArgumentType]
-            "lowpass",
-            f="8000",
-        )
-        stream = ffmpeg.filter(  # type: ignore[reportUnknownMemberType]
-            stream,  # type: ignore[reportUnknownArgumentType]
-            "loudnorm",
-        )
-        stream = ffmpeg.output(  # type: ignore[reportUnknownVariableType, reportUnknownMemberType]
-            stream,  # type: ignore[reportUnknownArgumentType]
-            str(output_path),
-            ac=target_channels,
-            ar=target_sample_rate,
-            acodec="pcm_s16le",
-        )
-        ffmpeg.run(stream, overwrite_output=True, quiet=True, capture_stdout=True, capture_stderr=True)  # type: ignore[reportUnknownMemberType, reportUnknownArgumentType]
-    except ffmpeg.Error as exc:  # type: ignore[misc]
-        stderr = exc.stderr.decode() if exc.stderr else "unknown error"  # type: ignore[union-attr]
-        raise StepExecutionError("highlow_aform_loudnorm", f"ffmpeg failed: {stderr}") from exc
-    except Exception as exc:
-        raise StepExecutionError("highlow_aform_loudnorm", f"ffmpeg error: {exc}") from exc
-
-    duration = time.time() - start
-    return StepMetrics(name="highlow_aform_loudnorm", backend="ffmpeg", duration=duration)
+    return _run_single_filter(
+        input_path=input_path,
+        output_path=output_path,
+        target_sample_rate=target_sample_rate,
+        target_channels=target_channels,
+        filter_chain=[("highpass", {"f": "80"}), ("lowpass", {"f": "8000"}), ("loudnorm", {})],
+        step_name="highlow_aform_loudnorm",
+        metric_name="highlow_aform_loudnorm",
+        ffmpeg_loader=ffmpeg_loader,
+    )
 
 
 def highlow_nosampl_loudnorm(
@@ -345,43 +272,16 @@ def highlow_nosampl_loudnorm(
     ffmpeg_loader: Callable[[], Any] = _import_ffmpeg,
 ) -> StepMetrics:
     """Apply high-low no sample loudness normalization."""
-    ffmpeg = ffmpeg_loader()
-
-    start = time.time()
-    try:
-        stream = ffmpeg.input(str(input_path))  # type: ignore[reportUnknownVariableType, reportUnknownMemberType]
-        # Apply highpass and lowpass filtering before loudnorm
-        stream = ffmpeg.filter(  # type: ignore[reportUnknownMemberType]
-            stream,  # type: ignore[reportUnknownArgumentType]
-            "highpass",
-            f="80",
-        )
-        stream = ffmpeg.filter(  # type: ignore[reportUnknownMemberType]
-            stream,  # type: ignore[reportUnknownArgumentType]
-            "lowpass",
-            f="8000",
-        )
-        stream = ffmpeg.filter(  # type: ignore[reportUnknownMemberType]
-            stream,  # type: ignore[reportUnknownArgumentType]
-            "loudnorm",
-            dual_mono="true",
-        )
-        stream = ffmpeg.output(  # type: ignore[reportUnknownVariableType, reportUnknownMemberType]
-            stream,  # type: ignore[reportUnknownArgumentType]
-            str(output_path),
-            ac=target_channels,
-            ar=target_sample_rate,
-            acodec="pcm_s16le",
-        )
-        ffmpeg.run(stream, overwrite_output=True, quiet=True, capture_stdout=True, capture_stderr=True)  # type: ignore[reportUnknownMemberType, reportUnknownArgumentType]
-    except ffmpeg.Error as exc:  # type: ignore[misc]
-        stderr = exc.stderr.decode() if exc.stderr else "unknown error"  # type: ignore[union-attr]
-        raise StepExecutionError("highlow_nosampl_loudnorm", f"ffmpeg failed: {stderr}") from exc
-    except Exception as exc:
-        raise StepExecutionError("highlow_nosampl_loudnorm", f"ffmpeg error: {exc}") from exc
-
-    duration = time.time() - start
-    return StepMetrics(name="highlow_nosampl_loudnorm", backend="ffmpeg", duration=duration)
+    return _run_single_filter(
+        input_path=input_path,
+        output_path=output_path,
+        target_sample_rate=target_sample_rate,
+        target_channels=target_channels,
+        filter_chain=[("highpass", {"f": "80"}), ("lowpass", {"f": "8000"}), ("loudnorm", {"dual_mono": "true"})],
+        step_name="highlow_nosampl_loudnorm",
+        metric_name="highlow_nosampl_loudnorm",
+        ffmpeg_loader=ffmpeg_loader,
+    )
 
 
 def aresampl_loudnorm_fixed(
@@ -526,42 +426,28 @@ def compressor_with_limiter(
     ffmpeg_loader: Callable[[], Any] = _import_ffmpeg,
 ) -> StepMetrics:
     """Apply compression with limiter."""
-    ffmpeg = ffmpeg_loader()
-
-    start = time.time()
-    try:
-        stream = ffmpeg.input(str(input_path))  # type: ignore[reportUnknownVariableType, reportUnknownMemberType]
-        # Apply compressor
-        stream = ffmpeg.filter(  # type: ignore[reportUnknownMemberType]
-            stream,  # type: ignore[reportUnknownArgumentType]
-            "compand",
-            attacks="0.3,1",
-            decays="0.8,0.3",
-            points="-70/-60|-30/-15|0/-3",
-            gain="-3",
-            volume="-3",
-        )
-        # Apply limiter
-        stream = ffmpeg.filter(  # type: ignore[reportUnknownMemberType]
-            stream,  # type: ignore[reportUnknownArgumentType]
-            "alimiter",
-        )
-        stream = ffmpeg.output(  # type: ignore[reportUnknownVariableType, reportUnknownMemberType]
-            stream,  # type: ignore[reportUnknownArgumentType]
-            str(output_path),
-            ac=target_channels,
-            ar=target_sample_rate,
-            acodec="pcm_s16le",
-        )
-        ffmpeg.run(stream, overwrite_output=True, quiet=True, capture_stdout=True, capture_stderr=True)  # type: ignore[reportUnknownMemberType, reportUnknownArgumentType]
-    except ffmpeg.Error as exc:  # type: ignore[misc]
-        stderr = exc.stderr.decode() if exc.stderr else "unknown error"  # type: ignore[union-attr]
-        raise StepExecutionError("compressor_with_limiter", f"ffmpeg failed: {stderr}") from exc
-    except Exception as exc:
-        raise StepExecutionError("compressor_with_limiter", f"ffmpeg error: {exc}") from exc
-
-    duration = time.time() - start
-    return StepMetrics(name="compressor_with_limiter", backend="ffmpeg", duration=duration)
+    return _run_single_filter(
+        input_path=input_path,
+        output_path=output_path,
+        target_sample_rate=target_sample_rate,
+        target_channels=target_channels,
+        filter_chain=[
+            (
+                "compand",
+                {
+                    "attacks": "0.3,1",
+                    "decays": "0.8,0.3",
+                    "points": "-70/-60|-30/-15|0/-3",
+                    "gain": "-3",
+                    "volume": "-3",
+                },
+            ),
+            ("alimiter", {}),
+        ],
+        step_name="compressor_with_limiter",
+        metric_name="compressor_with_limiter",
+        ffmpeg_loader=ffmpeg_loader,
+    )
 
 
 def dynaudnorm_conservative(
