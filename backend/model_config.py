@@ -97,6 +97,6 @@ def get_preset(name: str) -> ModelConfig:
         LOGGER.warning("Preset '%s' was renamed to '%s'", name, PRESET_ALIASES[name])
         name = PRESET_ALIASES[name]
     if name not in PRESETS:
-        available = ", ".join(PRESETS.keys())
+        available = ", ".join(PRESETS)
         raise KeyError(f"Unknown preset '{name}'. Available: {available}")
     return PRESETS[name]

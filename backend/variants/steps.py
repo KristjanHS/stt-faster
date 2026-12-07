@@ -570,7 +570,7 @@ class Step:
 
 
 def registered_step_types() -> list[str]:
-    return list(STEP_HANDLERS.keys())
+    return list(STEP_HANDLERS)
 
 
 def create_step(step_type: str, config: StepConfig | None = None) -> Step:

@@ -68,7 +68,7 @@ class RunConfig:
     transcription: TranscriptionConfig = field(default_factory=TranscriptionConfig)
 
     # Variant override support
-    variant_overrides: dict[str, Any] = field(default_factory=lambda: {})  # type: ignore[assignment]
+    variant_overrides: dict[str, Any] = field(default_factory=dict[str, Any])
 
     def validate(self) -> None:
         """Validate configuration consistency across all components."""
@@ -152,7 +152,7 @@ class RunConfig:
         """Validate variant-specific overrides."""
         # Basic validation - could be extended based on variant schema
         if self.variant_overrides:
-            LOGGER.debug("Applied variant overrides: %s", list(self.variant_overrides.keys()))
+            LOGGER.debug("Applied variant overrides: %s", list(self.variant_overrides))
 
     @classmethod
     def from_env_and_variant(cls, input_folder: Path, variant: Variant | None = None) -> RunConfig:
