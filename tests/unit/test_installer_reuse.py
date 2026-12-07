@@ -70,6 +70,7 @@ def test_skips_releases_without_an_exe(tmp_path: Path) -> None:
     result, calls, written = _run(tmp_path, {"FAKE_RELEASES": "v1.2.0 v1.1.0", "FAKE_WITH_EXE": "v1.1.0"})
     assert result.returncode == 0, result.stderr
     assert written["REUSE_FROM"] == "v1.1.0"
+    assert _downloads(calls) == ["gh release download v1.1.0 --pattern Transcribe-Setup.exe --dir dist --clobber"]
 
 
 @pytest.mark.parametrize(
