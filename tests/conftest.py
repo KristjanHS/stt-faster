@@ -183,7 +183,7 @@ def project_root() -> Path:
 
 
 @pytest.fixture(scope="session")
-def tiny_whisper_model() -> "WhisperModel":
+def tiny_whisper_model() -> WhisperModel:
     """Cached tiny Whisper model for integration/E2E tests when enabled.
 
     Controlled by USE_CACHED_MODEL (defaults to true). Explicitly fails when the

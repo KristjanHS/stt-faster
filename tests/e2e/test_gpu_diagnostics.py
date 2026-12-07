@@ -82,7 +82,7 @@ def require_gpu_environment() -> dict[str, str]:
 
 
 @pytest.fixture(scope="session")
-def tiny_gpu_model(require_gpu_environment: dict[str, str]) -> "WhisperModel":
+def tiny_gpu_model(require_gpu_environment: dict[str, str]) -> WhisperModel:
     """Load the tiny Whisper model on GPU (fails hard if unavailable)."""
     try:
         from faster_whisper import WhisperModel
@@ -117,7 +117,7 @@ def test_ctranslate2_sees_cuda_devices(require_gpu_environment: dict[str, str]) 
     assert device_count > 0
 
 
-def test_faster_whisper_on_gpu(tiny_gpu_model: "WhisperModel") -> None:
+def test_faster_whisper_on_gpu(tiny_gpu_model: WhisperModel) -> None:
     """Test that faster-whisper performs actual transcription on GPU (behavior test)."""
     # Test behavior: model must load and be usable
     assert tiny_gpu_model is not None, "Model failed to load"
