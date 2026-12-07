@@ -1,5 +1,5 @@
 @echo off
-REM Audio Transcription - MIXED LANGUAGE, Desk-mic / close-talk (variant 44, large8gb preset)
+REM Audio Transcription - MIXED LANGUAGE, Online / mixed-source (variant 52, large8gb preset)
 REM Edit the VARIANTS line below to use a different variant.
 REM Space-separated for multiple variants (e.g. "1 36 44").
 set "VARIANTS=52"

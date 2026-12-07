@@ -272,3 +272,74 @@ def test_nonzero_exit_fails_even_when_txt_was_written(tmp_path: Path) -> None:
     assert _real_pass(cfg, tmp_path, ["et"], _FakeProcess(exit_code=3), []) == 1
     assert (cfg.input / "failed" / "talk.wav").exists()
     assert "et exit 3" in (cfg.input / "failed" / "talk.error.log").read_text()
+
+
+def test_orphan_from_interrupted_pass_goes_to_failed_not_overwritten(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path)
+    (cfg.input / ".autopilot" / "Recording").mkdir(parents=True)
+    (cfg.input / ".autopilot" / "Recording" / "Recording.wav").write_bytes(b"YESTERDAY")
+    (cfg.input / "Recording.wav").write_bytes(b"TODAY")
+    sent: list[tuple[str, str, str]] = []
+    assert _real_pass(cfg, tmp_path, ["et"], _FakeProcess(), sent) == 0
+    assert (cfg.input / "failed" / "Recording.wav").read_bytes() == b"YESTERDAY"
+    assert (cfg.archive / "Recording.wav").read_bytes() == b"TODAY"
+    assert "interrupted pass" in sent[0][1]
+
+
+def test_uppercase_wav_suffix_is_transcribed(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path)
+    _touch(cfg.input / "ZOOM0001.WAV", 9_000.0)
+    assert _real_pass(cfg, tmp_path, ["et"], _FakeProcess(), []) == 0
+    assert (cfg.inbox / "ZOOM0001.txt").exists()
+    assert (cfg.archive / "ZOOM0001.WAV").exists()
+
+
+def test_error_mid_wav_fails_that_wav_and_continues(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path)
+    _touch(cfg.input / "a.wav", 9_000.0)
+    _touch(cfg.input / "b.wav", 9_000.0)
+    ok = _FakeProcess()
+
+    def runner(argv: list[str], log_path: Path) -> int:
+        if Path(argv[3]).parent.name == "a":
+            raise OSError("archive disk full")
+        return ok(argv, log_path)
+
+    sent: list[tuple[str, str, str]] = []
+    rc = run_pass(
+        cfg,
+        detector=lambda _p: [_r("et")],
+        dry_run=False,
+        runner=runner,
+        notify=lambda *m: sent.append(m),
+        lock_path=tmp_path / "lock",
+    )
+    assert rc == 1
+    assert (cfg.input / "failed" / "a.wav").exists()
+    assert (cfg.archive / "b.wav").exists()
+    assert "archive disk full" in sent[0][1]
+
+
+def test_model_load_failure_leaves_wavs_in_input(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path)
+    _touch(cfg.input / "a.wav", 9_000.0)
+    sent: list[tuple[str, str, str]] = []
+
+    def prepare() -> None:
+        raise RuntimeError("CUDA init failed")
+
+    rc = run_pass(
+        cfg,
+        detector=lambda _p: [_r("et")],
+        dry_run=False,
+        notify=lambda *m: sent.append(m),
+        prepare=prepare,
+        lock_path=tmp_path / "lock",
+    )
+    assert rc == 1
+    assert (cfg.input / "a.wav").exists()
+    assert sent == [("stt autopilot FAILED", "FAILED LID model: CUDA init failed", "high")]
+
+
+def test_slice_longer_than_wav_never_seeks_negative() -> None:
+    assert slice_windows(100.0, (0.5,), 120) == [(0.0, 120)]
