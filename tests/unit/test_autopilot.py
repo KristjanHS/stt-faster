@@ -120,7 +120,7 @@ def test_dry_run_detects_incoming_and_input_but_moves_nothing(tmp_path: Path) ->
         detected.append(path)
         return [_r("et")]
 
-    assert run_pass(cfg, detector=detector, dry_run=True, now=lambda: now) == 0
+    assert run_pass(cfg, detector=detector, dry_run=True, now=lambda: now, lock_path=tmp_path / "lock") == 0
     assert detected == [incoming, manual]
     assert incoming.exists() and manual.exists()
     assert list(cfg.archive.iterdir()) == []
@@ -129,7 +129,7 @@ def test_dry_run_detects_incoming_and_input_but_moves_nothing(tmp_path: Path) ->
 def test_missing_path_fails_before_any_detection(tmp_path: Path) -> None:
     cfg = _cfg(tmp_path)
     cfg.archive.rmdir()
-    assert run_pass(cfg, detector=lambda _p: pytest.fail("detected"), dry_run=True) == 1
+    assert run_pass(cfg, detector=lambda _p: pytest.fail("detected"), dry_run=True, lock_path=tmp_path / "lock") == 1
 
 
 def test_cli_parses_autopilot_once() -> None:
