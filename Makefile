@@ -148,7 +148,7 @@ new-project-cleanup:
 new-project-post:
 	@echo "Setting up tooling (uv) and running a quick unit test sweep..."
 	./run_uv.sh
-	uv sync --extra "$$(./scripts/select_variant.sh)" --group dev --group test --frozen \
+	uv sync --extra "$$(./scripts/select_variant.sh)" --extra gui --group dev --group test --frozen \
 		|| uv sync --extra "$$(./scripts/select_variant.sh)" --group dev --group test
 	uv run pre-commit install --install-hooks || true
 	@echo "Git init/remote setup is now manual. Run scripts/new_project_git_setup.py yourself if you want automation."
@@ -375,7 +375,7 @@ pyright:
 
 yamlfmt:
 	# Ensure dev + test groups are present so later test steps still work
-	uv sync --extra "$$(./scripts/select_variant.sh)" --group dev --group test --frozen
+	uv sync --extra "$$(./scripts/select_variant.sh)" --extra gui --group dev --group test --frozen
 	uv run pre-commit run yamlfmt -a
 
 # Ruff targets (use uv-run to avoid global installs)
@@ -396,7 +396,7 @@ ruff-fix:
 # Run full pre-commit suite (dev deps required)
 pre-commit:
 	# Keep test deps installed to avoid breaking local test runs after this target
-	UV_CACHE_DIR=./.uv-cache PRE_COMMIT_HOME=./.pre-commit-cache uv sync --extra "$$(./scripts/select_variant.sh)" --group dev --group test --frozen
+	UV_CACHE_DIR=./.uv-cache PRE_COMMIT_HOME=./.pre-commit-cache uv sync --extra "$$(./scripts/select_variant.sh)" --extra gui --group dev --group test --frozen
 	UV_CACHE_DIR=./.uv-cache PRE_COMMIT_HOME=./.pre-commit-cache uv run pre-commit run --all-files
 	$(MAKE) deptry
 
