@@ -1,9 +1,8 @@
 # stt-faster — AI-debt sweep 2026-11-12
 
-Status: OPEN — Stages 1–8 shipped (`76f362e`..`b13aaae`; 5.2+5.3 and 5.4+6.1 each landed as one commit); next Stage 9.1.
-Stage 8 guard NOT committed: `make clones`/`clones-baseline` + pre-push wiring + `.jscpd-baseline.json` sit in the
-working tree; committing needs `\.jscpd-baseline\.json$|` in the detect-secrets `exclude` of `.pre-commit-config.yaml`
-(edit permission-gated). Regenerate the baseline (`make clones-baseline`, 17 clones after 8.6) before committing.
+Status: OPEN — Stages 1–12 shipped (`76f362e`..`2ea5dbd`); Stage 13 review ran over `f651c0d..HEAD`, fixes in flight.
+Stage 8 guard NOT committed: needs `\.jscpd-baseline\.json$|` in the detect-secrets `exclude` of
+`.pre-commit-config.yaml` (edit permission-gated); then `make clones-baseline` + commit.
 [USER DECIDED 2026-12-07]: run order — autopilot plan first, this sweep second.
 Census: `docs/plans/2026-11-12-ai-debt-sweep.census.json` @ `65611a2`; prior: none.
 [USER DECIDED 2026-12-07]: the census JSON is local-only (`.git/info/exclude`) — never `git add` it.
@@ -433,6 +432,7 @@ Guard for the whole stage (R10): `make clones` fails on a clone absent from the 
   commit message
 - Gate: autofix gate + `tests/unit/test_lean_deps.py`, `tests/unit/test_no_transitive_cuda.py`,
   `make verify-variants`; check the installer's `HF_TOOL_PINS` (`installer/setup_gui.py:47`) is unaffected
+- Dropped `protobuf`/`fsspec`/`filelock`/`certifi`/`idna`/`anyio` pins were pip-audit minimums (`624228f`); a lock refresh must keep them ≥ those.
 - Done when: deptry reports 0 `DEP002`, no resolved version changed in `uv.lock`, guard fails on a seeded unused
   dependency, suite green
 
@@ -479,6 +479,7 @@ Guard for the whole stage (R10): `make clones` fails on a clone absent from the 
 - H16: `git mv` to `docs/plans/archive/` only after grepping its findings are covered elsewhere; else leave it.
 - H18: keep `scripts/variant_checks/` (`make verify-variants` uses it); bring it under ruff, replace `mock.patch` with injection.
 - H20: leave as is (`make` target still calls the script).
+- Outcome: H15 no-op (cite gone since `87ee1b6`); H16 blocked — `docs/analysis/` is permission-denied, file left in place.
 
 ## Stage 13 — Verify + review
 
@@ -486,4 +487,4 @@ Guard for the whole stage (R10): `make clones` fails on a clone absent from the 
    shows count down, no new keys. (The census took ~20 minutes here; the `simplifier` adapter is 8 of them.)
    [USER DECIDED 2026-12-07]: new keys in autopilot files (`scripts/transcribe_manager.py` autopilot code, its tests) are accepted.
 2. `pytest tests/unit tests/integration -q --no-cov`, `make pyright`, `ruff check .`, `make pre-commit`.
-3. Dispatch `code-reviewer` over `65611a2..HEAD`.
+3. Dispatch `code-reviewer` over `f651c0d..HEAD` (`65611a2` was rewritten away).
