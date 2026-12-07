@@ -157,7 +157,10 @@ class WhisperScorer:
 
             device, compute = DeviceSelector().select(ModelConfig(model_id=self._model_name))
             LOGGER.info("Loading LID model %s on %s (%s)", self._model_name, device, compute)
-            self._model = WhisperModel(self._model_name, device=device, compute_type=compute)
+            try:  # cache first: an online revision check on a slow link stalled a pass for 10 min
+                self._model = WhisperModel(self._model_name, device=device, compute_type=compute, local_files_only=True)
+            except Exception:  # noqa: BLE001 - not cached yet → download
+                self._model = WhisperModel(self._model_name, device=device, compute_type=compute)
 
     def __call__(self, audio: np.ndarray) -> tuple[str, float]:
         self.load()

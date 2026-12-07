@@ -18,6 +18,7 @@ class WhisperModel:
         *,
         device: str = ...,
         compute_type: str = ...,
+        local_files_only: bool = ...,
     ) -> None: ...
     def transcribe(
         self,
