@@ -153,7 +153,7 @@ def configure_logging(verbose: bool) -> None:
         logging.getLogger("faster_whisper").setLevel(logging.WARNING)
         # Keep important progress loggers at INFO
         logging.getLogger("backend.variants.executor").setLevel(logging.INFO)
-        logging.getLogger("backend.variants.preprocess_steps").setLevel(logging.INFO)
+        logging.getLogger("backend.variants.preprocess_runner").setLevel(logging.INFO)
 
     # Update root logger level without resetting handlers
     root = logging.getLogger()
