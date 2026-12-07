@@ -27,7 +27,7 @@ def check_huggingface_access() -> bool:
     try:
         from huggingface_hub import HfApi
 
-        _api = HfApi()
+        next(iter(HfApi().list_models(limit=1)), None)
         LOGGER.info("✓ Hugging Face Hub access: OK")
         return True
     except ImportError:
