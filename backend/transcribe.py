@@ -750,8 +750,8 @@ def transcribe(
     try:
         reporter.stage("load model")
         model = (model_picker or pick_model)(preset)
-        segments: Iterable["Segment"]
-        info: "TranscriptionInfo"
+        segments: Iterable[Segment]
+        info: TranscriptionInfo
 
         # Auto-detect language based on preset if not explicitly provided
         requested_language = language

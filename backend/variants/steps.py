@@ -19,7 +19,7 @@ import subprocess  # nosec B404 - sox invocation with fixed arguments
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Union
+from typing import Any
 from collections.abc import Callable
 
 import ffmpeg  # type: ignore[import-untyped]
@@ -100,16 +100,16 @@ class SoxPeakNormalizeStepConfig:
     target_db: float = -3.0
 
 
-StepConfig = Union[
-    DenoiseCustomStepConfig,
-    LoudnormOnlyStepConfig,
-    LoudnormHighpassStepConfig,
-    AresamplLoudnormFixedStepConfig,
-    AresamplLoudnormFixed2StepConfig,
-    VolumeLimiterStepConfig,
-    PeakNormalize2passStepConfig,
-    SoxPeakNormalizeStepConfig,
-]
+StepConfig = (
+    DenoiseCustomStepConfig
+    | LoudnormOnlyStepConfig
+    | LoudnormHighpassStepConfig
+    | AresamplLoudnormFixedStepConfig
+    | AresamplLoudnormFixed2StepConfig
+    | VolumeLimiterStepConfig
+    | PeakNormalize2passStepConfig
+    | SoxPeakNormalizeStepConfig
+)
 
 
 # === Inline FFmpeg/SoX handlers ===============================================

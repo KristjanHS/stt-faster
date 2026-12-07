@@ -155,7 +155,7 @@ class RunConfig:
             LOGGER.debug("Applied variant overrides: %s", list(self.variant_overrides.keys()))
 
     @classmethod
-    def from_env_and_variant(cls, input_folder: Path, variant: Variant | None = None) -> "RunConfig":
+    def from_env_and_variant(cls, input_folder: Path, variant: Variant | None = None) -> RunConfig:
         """Build config from environment variables and optional variant overrides.
 
         Args:

@@ -7,7 +7,7 @@ GPU->CPU fallback and environment-based device configuration.
 import logging
 import os
 import time
-from typing import Literal, Optional, cast
+from typing import Literal, cast
 from collections.abc import Callable
 
 from faster_whisper import WhisperModel
@@ -135,7 +135,7 @@ class ModelLoader:
 
     def __init__(
         self,
-        device_selector: Optional[DeviceSelector] = None,
+        device_selector: DeviceSelector | None = None,
         model_factory: Callable[[str, DeviceType, ComputeType], WhisperModel] | None = None,
     ):
         """Initialize ModelLoader.

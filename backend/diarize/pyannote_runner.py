@@ -82,7 +82,7 @@ class _DiarizeProgressHook:
         self._last_log_time = 0.0
         self._last_step: str | None = None
 
-    def __enter__(self) -> "_DiarizeProgressHook":
+    def __enter__(self) -> _DiarizeProgressHook:
         self._start_time = self._clock()
         self._last_log_time = self._start_time
         self._last_step = None

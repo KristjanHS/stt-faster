@@ -230,7 +230,7 @@ class PreprocessConfig:
         return target_i, target_tp, target_lra
 
     @classmethod
-    def from_env(cls, env: Mapping[str, str] | None = None) -> "PreprocessConfig":
+    def from_env(cls, env: Mapping[str, str] | None = None) -> PreprocessConfig:
         """Build configuration from environment variables or a provided mapping."""
         source_env: Mapping[str, str] = env or os.environ
 
@@ -325,7 +325,7 @@ class TranscriptionConfig:
         return {k: getattr(self, k) for k in self._explicit_fields}
 
     @classmethod
-    def from_env(cls, env: Mapping[str, str] | None = None) -> "TranscriptionConfig":
+    def from_env(cls, env: Mapping[str, str] | None = None) -> TranscriptionConfig:
         """Build configuration from environment variables or a provided mapping."""
         source_env: Mapping[str, str] = env or os.environ
 
