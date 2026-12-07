@@ -8,7 +8,7 @@ import json
 import logging
 import shutil
 import subprocess  # nosec B404
-from datetime import datetime
+from datetime import UTC, datetime
 from logging.handlers import TimedRotatingFileHandler
 from pathlib import Path
 from typing import Annotated, Any
@@ -418,9 +418,9 @@ def _process_multi_variant(
     console.print(f"\n[bold]Running {len(variants)} variants[/bold]")
 
     git_commit = _get_git_commit_hash()
-    timestamp = datetime.now()
+    timestamp = datetime.now(UTC)
     timestamp_str = timestamp.isoformat()
-    timestamp_folder = timestamp.strftime("%Y-%m-%dT%H-%M-%S")
+    timestamp_folder = timestamp.astimezone().strftime("%Y-%m-%dT%H-%M-%S")
 
     run_folder = input_folder / timestamp_folder
     run_folder.mkdir(exist_ok=True)
