@@ -601,21 +601,10 @@ class FileProcessor:
             created_files = self._output_writer.write(str(output_path), result.payload, self.settings.output_format)
 
             # Move audio and all output files to processed folder (unless disabled)
+            # Multi-variant mode (output_base_dir set) keeps outputs where they were written.
             if not self.settings.disable_file_moving:
-                if audio_file := file_path_obj:
-                    if audio_file.exists():
-                        dest_audio = self._file_mover_policy.processed_folder / audio_file.name
-                        self._file_mover_policy._file_mover.move(str(audio_file), str(dest_audio))  # pyright: ignore[reportPrivateUsage]
-                        LOGGER.debug("Moved audio to: %s", dest_audio)
-
-                # Move the files created by the output writer (unless _output_base_dir is set)
-                if not self.settings.output_base_dir:
-                    for created_file in created_files:
-                        if created_file.exists():
-                            dest_output = self._file_mover_policy.processed_folder / created_file.name
-                            self._file_mover_policy._file_mover.move(str(created_file), str(dest_output))  # pyright: ignore[reportPrivateUsage]
-                            LOGGER.debug("Moved output to: %s", dest_output)
-                # When _output_base_dir is set (multi-variant mode), outputs stay in that location
+                outputs = [] if self.settings.output_base_dir else created_files
+                self._file_mover_policy.move_to_processed(file_path_obj, outputs)
 
             # File status is captured in the returned FileProcessingStats and
             # rolled into the JSONL files[] array by summarize_run.
