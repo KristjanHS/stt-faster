@@ -532,7 +532,7 @@ def test_gui_module_imports_without_stdout_or_stderr() -> None:
     # pythonw.exe starts with sys.stdout/stderr = None, and attach_missing_streams only runs in main(): any import-time
     # stream access in the GUI's import graph (progress.REPORTER's isatty() in v1.2.2) killed the app with no log.
     code = "import sys; sys.stdout = sys.stderr = None; import backend.gui"
-    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)  # noqa: S603
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
     assert result.returncode == 0
 
 

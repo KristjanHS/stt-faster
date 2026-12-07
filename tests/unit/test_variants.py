@@ -201,7 +201,7 @@ class TestVariantExecutor:
 
     def test_execute_variant_forwards_diarize_kwargs(self, tmp_path: Path) -> None:
         """execute_variant must forward diarize / num_speakers into the underlying helper."""
-        from backend.variants import executor as executor_mod  # noqa: PLC0415
+        from backend.variants import executor as executor_mod
 
         captured: dict[str, Any] = {}
 
@@ -313,7 +313,7 @@ class TestVariantDataStructures:
     def test_variant_with_custom_runner(self) -> None:
         """Test Variant with custom preprocessing runner."""
 
-        def dummy_runner(path: str, config: Any) -> Any:  # noqa: ANN401
+        def dummy_runner(path: str, config: Any) -> Any:
             return None
 
         variant = Variant(

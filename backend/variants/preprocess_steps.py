@@ -772,7 +772,7 @@ def _copy_intermediate_file(
     config_output_dir: str | None,
 ) -> None:
     """Copy intermediate file with variant naming if available, otherwise use standard naming."""
-    import shutil  # noqa: PLC0415
+    import shutil
 
     if variant_number is not None and variant_description and base_name and datetime_suffix and output_dir:
         try:

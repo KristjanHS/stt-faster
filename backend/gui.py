@@ -103,7 +103,7 @@ def attach_missing_streams(log_file: Path, target: Any = sys) -> None:
     if target.stdout is not None and target.stderr is not None:
         return
     log_file.parent.mkdir(parents=True, exist_ok=True)
-    stream = open(log_file, "a", encoding="utf-8", buffering=1)  # noqa: SIM115  # lives as long as the app
+    stream = open(log_file, "a", encoding="utf-8", buffering=1)  # lives as long as the app
     target.stdout = target.stdout or stream
     target.stderr = target.stderr or stream
 
@@ -179,7 +179,7 @@ def diarization_failure(line: str) -> str | None:
 @cache
 def supported_extensions() -> frozenset[str]:
     # Lazy: backend.components pulls in the transcription stack (seconds of import time).
-    from backend.components import SUPPORTED_AUDIO_EXTENSIONS  # noqa: PLC0415
+    from backend.components import SUPPORTED_AUDIO_EXTENSIONS
 
     return frozenset(SUPPORTED_AUDIO_EXTENSIONS)
 
@@ -496,10 +496,10 @@ def sweep_stale_work_dirs(work_root: Path, *, max_age_s: float = 24 * 3600, now:
 
 def open_folder(folder: Path) -> None:
     if sys.platform == "win32":
-        os.startfile(folder)  # noqa: S606  # nosec B606  # type: ignore[attr-defined]
+        os.startfile(folder)  # nosec B606  # type: ignore[attr-defined]
     else:
         opener = "open" if sys.platform == "darwin" else "xdg-open"
-        subprocess.Popen([opener, str(folder)])  # noqa: S603  # nosec B603
+        subprocess.Popen([opener, str(folder)])  # nosec B603
 
 
 def paint_steps(widgets: Sequence[Any], rows: Sequence[tuple[str, str]], eta: str | None) -> None:
@@ -514,7 +514,7 @@ def _make_root() -> tuple[tk.Tk, bool]:
         # tkdnd links system libX11 while uv's Python embeds its own Xlib in libtk → xcb abort (uncatchable).
         return tk.Tk(), False
     try:
-        from tkinterdnd2 import TkinterDnD  # noqa: PLC0415  # pyright: ignore[reportMissingTypeStubs]
+        from tkinterdnd2 import TkinterDnD  # pyright: ignore[reportMissingTypeStubs]
 
         return TkinterDnD.Tk(), True
     except (ImportError, RuntimeError, tk.TclError) as error:
@@ -659,7 +659,7 @@ class TranscribeApp:
                 on_line=lambda line: self.events.put(("line", line)),
             )
             self.events.put(("done", result))
-        except Exception as error:  # noqa: BLE001 — surface anything to the user, never crash the window
+        except Exception as error:
             LOGGER.exception("Transcription job crashed")
             self.events.put(("error", error))
 

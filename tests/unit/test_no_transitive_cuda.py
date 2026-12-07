@@ -22,7 +22,7 @@ def _gpu_variant_selected() -> bool:
     # Ask the same selector run_uv.sh uses, so a linked worktree that inherits
     # the main checkout's `.stt-variant.local` resolves identically here.
     selector = Path(__file__).resolve().parents[2] / "scripts" / "select_variant.sh"
-    result = subprocess.run([str(selector)], capture_output=True, text=True, check=True)  # noqa: S603
+    result = subprocess.run([str(selector)], capture_output=True, text=True, check=True)
     return result.stdout.strip() == "cu130"
 
 

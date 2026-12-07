@@ -147,7 +147,7 @@ def _normalize_loudnorm_preset(value: str | None) -> str:
 
 def _get_dataclass_default(cls: type, field_name: str) -> Any:
     """Get the default value for a dataclass field, handling default_factory if needed."""
-    from dataclasses import MISSING, fields  # noqa: PLC0415
+    from dataclasses import MISSING, fields
 
     for dataclass_field in fields(cls):
         if dataclass_field.name == field_name:

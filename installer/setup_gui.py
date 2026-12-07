@@ -327,7 +327,7 @@ def verify_snapshot(snapshot: Path, sha256: Mapping[str, str]) -> None:
 
 def fetch_json(url: str) -> Any:
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310  # nosec B310 - fixed https URLs
+    with urllib.request.urlopen(request, timeout=30) as response:  # nosec B310 - fixed https URLs
         return json.loads(response.read().decode("utf-8"))
 
 
@@ -355,7 +355,7 @@ def download(
     partial = dest.with_name(dest.name + ".part")
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     try:
-        with urllib.request.urlopen(request, timeout=60) as response, partial.open("wb") as out:  # noqa: S310  # nosec B310
+        with urllib.request.urlopen(request, timeout=60) as response, partial.open("wb") as out:  # nosec B310
             length = response.headers.get("Content-Length")
             total = int(length) if length and length.isdigit() else None
             done = 0
@@ -906,13 +906,13 @@ UNINSTALL_PROMPT = (
 
 
 def _winreg() -> Any:
-    import winreg  # noqa: PLC0415 - Windows-only module
+    import winreg
 
     return winreg
 
 
 def _messagebox() -> Any:
-    from tkinter import messagebox  # noqa: PLC0415 - windowed mode only
+    from tkinter import messagebox
 
     return messagebox
 
@@ -1060,7 +1060,7 @@ class UninstallWindow:
         except InstallError as error:
             LOGGER.error("Uninstall failed: %s", error)
             self.events.put(("failed", f"Uninstall did not finish:\n{error}"))
-        except Exception as error:  # noqa: BLE001 - the window must still end with a Close button
+        except Exception as error:
             LOGGER.exception("Uninstall failed")
             self.events.put(("failed", f"Uninstall did not finish:\n{error}"))
         else:
@@ -1183,7 +1183,7 @@ def run_tasks(tasks: Sequence[Task], events: Events) -> bool:
         for dep in task.needs:
             try:
                 futures[dep].result()
-            except Exception:  # noqa: BLE001 - the dependency already reported its own failure
+            except Exception:
                 events.state(task.key, "skipped", f"skipped ({dep} failed)")
                 raise InstallError(f"{dep} failed") from None
         events.state(task.key, "running", "")
@@ -1205,7 +1205,7 @@ def kill_tree(proc: subprocess.Popen[str], env: Mapping[str, str]) -> None:
     """Kill ``proc`` and its children (uv spawns python / hf), not just the direct child."""
     if sys.platform == "win32":
         taskkill = [system_tool(env, "System32", "taskkill.exe"), "/T", "/F", "/PID", str(proc.pid)]
-        subprocess.run(taskkill, capture_output=True, check=False, creationflags=NO_WINDOW)  # noqa: S603  # nosec B603
+        subprocess.run(taskkill, capture_output=True, check=False, creationflags=NO_WINDOW)  # nosec B603
         proc.kill()
     else:
         try:
@@ -1268,7 +1268,7 @@ def run_process(
 
     With ``stall_timeout``, output that stops changing for that many seconds kills the tree and raises Stalled.
     """
-    proc = subprocess.Popen(  # noqa: S603  # nosec B603 - fixed argument list
+    proc = subprocess.Popen(  # nosec B603 - fixed argument list
         list(cmd),
         env=dict(env),
         stdout=subprocess.PIPE,
@@ -1670,7 +1670,7 @@ class SetupWindow:
     def _work(self, events: Events) -> None:
         try:
             ok = self.installer.run(events)
-        except Exception as error:  # noqa: BLE001 - surfaced in the window, details in the log
+        except Exception as error:
             LOGGER.exception("Setup failed")
             self.events.put(("summary", "", None, f"Failed: {error}"))
             ok = False
@@ -1813,7 +1813,7 @@ def another_setup_running() -> bool:
     """Open the setup mutex for this process's lifetime; True when another setup process already has it open."""
     if sys.platform != "win32":
         return False
-    import ctypes  # noqa: PLC0415 - Windows-only
+    import ctypes
 
     kernel32 = getattr(ctypes, "WinDLL")("kernel32", use_last_error=True)
     _MUTEX_HANDLES.append(kernel32.CreateMutexW(None, False, SETUP_MUTEX))

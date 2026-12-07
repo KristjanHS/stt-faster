@@ -869,7 +869,7 @@ def main() -> int:
                 print(  # noqa: T201
                     f"Error: No timestamp folders (YYYY-MM-DDTHH-MM-SS) found in {default_transcribe_dir}",
                     file=sys.stderr,
-                )  # noqa: T201
+                )
                 return 1
         else:
             print(f"Error: Default directory not found: {default_transcribe_dir}", file=sys.stderr)  # noqa: T201

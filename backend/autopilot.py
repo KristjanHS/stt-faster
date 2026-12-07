@@ -160,7 +160,7 @@ class WhisperScorer:
             LOGGER.info("Loading LID model %s on %s (%s)", self._model_name, device, compute)
             try:  # cache first: an online revision check on a slow link stalled a pass for 10 min
                 self._model = WhisperModel(self._model_name, device=device, compute_type=compute, local_files_only=True)
-            except Exception:  # noqa: BLE001 - not cached yet → download
+            except Exception:
                 self._model = WhisperModel(self._model_name, device=device, compute_type=compute)
 
     def __call__(self, audio: np.ndarray) -> tuple[str, float]:
@@ -249,7 +249,7 @@ def ntfy_notifier(server: str, topic: str) -> Notifier:
         )
         try:
             urllib.request.urlopen(request, timeout=15).close()  # nosec B310 - scheme checked above
-        except Exception as exc:  # noqa: BLE001 - a lost notification never fails the pass
+        except Exception as exc:
             LOGGER.warning("ntfy POST failed: %s", exc)
 
     return notify
@@ -369,7 +369,7 @@ def run_pass(
             return 0
         try:
             prepare()
-        except Exception as exc:  # noqa: BLE001 - one notification; the wavs wait in input/ for the next pass
+        except Exception as exc:
             LOGGER.exception("LID model load failed")
             if not dry_run:
                 send("stt autopilot FAILED", f"FAILED LID model: {exc}", "high")
@@ -385,7 +385,7 @@ def run_pass(
                 continue
             try:
                 ok = _route_wav(cfg, wav, decision, runner, send) and ok
-            except Exception as exc:  # noqa: BLE001 - one bad wav never stops the pass
+            except Exception as exc:
                 LOGGER.exception("%s: pass error", wav.name)
                 recover_orphans(cfg, send, f"pass error: {exc}")
                 ok = False
@@ -407,7 +407,7 @@ def _detect(cfg: AutopilotConfig, wav: Path, detector: Detector) -> Decision | s
     """The route decision, or the error report when the wav can't be read."""
     try:
         results = detector(wav)
-    except Exception as exc:  # noqa: BLE001 - any unreadable wav goes to failed/, the pass continues
+    except Exception as exc:
         return f"detect failed: {exc}\n"
     for r in results:
         LOGGER.info("  %s  slice @%6.0fs  %s %.2f", wav.name, r.start, r.lang, r.prob)

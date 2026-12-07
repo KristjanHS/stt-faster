@@ -89,7 +89,7 @@ class TestRealTranscription:
                     assert full_text, "Transcription text should be non-empty"
 
             # Stage G.b: assert against the JSONL run log (DB write path retired).
-            from typing import Any, cast  # noqa: PLC0415
+            from typing import Any, cast
 
             run_log = JsonlRunLog(xdg_data_home / "stt-faster" / "runs.jsonl")
             records = run_log.tail(10)

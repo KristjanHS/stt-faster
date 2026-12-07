@@ -59,7 +59,7 @@ def create_variant_preprocess_runner(
     Returns:
         A function that takes (path: str, config: PreprocessConfig) -> PreprocessResult
     """
-    from backend.run_config import VariantRunContext  # noqa: PLC0415
+    from backend.run_config import VariantRunContext
 
     ctx = context if context is not None else VariantRunContext()
     datetime_suffix = ctx.datetime_suffix
@@ -195,7 +195,7 @@ def execute_variant(
     Returns:
         Dictionary with variant results in same format as run_variant()
     """
-    from backend.run_config import VariantRunContext  # noqa: PLC0415
+    from backend.run_config import VariantRunContext
 
     ctx = context if context is not None else VariantRunContext()
     transcribe_baseline = baseline_transcriber if baseline_transcriber is not None else transcribe_with_baseline_params
@@ -293,7 +293,7 @@ def execute_variant(
             )
 
             # Save text file
-            from backend.transcribe import format_segments_as_text  # noqa: PLC0415
+            from backend.transcribe import format_segments_as_text
 
             segments = result.get("segments", [])
             with txt_path.open("w", encoding="utf-8") as text_file:
@@ -303,7 +303,7 @@ def execute_variant(
 
             # Save JSON file
             with json_path.open("w", encoding="utf-8") as json_file:
-                import json  # noqa: PLC0415
+                import json
 
                 json.dump(result, json_file, ensure_ascii=False, indent=2)
             output_files["json"] = str(json_path)
@@ -343,7 +343,7 @@ def _transcribe_with_config(
     diarize_runner: Any = None,
 ) -> dict[str, Any]:
     """Transcribe using full transcription config."""
-    from backend.transcribe import transcribe  # noqa: PLC0415
+    from backend.transcribe import transcribe
 
     def _config_provider() -> Any:  # TranscriptionConfig
         return transcription_config
@@ -675,7 +675,7 @@ def _run_transcription(
     )
 
     if diarize:
-        from backend.diarize import annotate as diarize_annotate  # noqa: PLC0415
+        from backend.diarize import annotate as diarize_annotate
 
         audio_minutes = (total_audio_duration or 0) / 60
         LOGGER.info(

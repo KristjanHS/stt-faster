@@ -103,7 +103,7 @@ class TestMalformedTolerance:
         # Inject a malformed line between valid ones.
         with log_path.open("a", encoding="utf-8") as f:
             f.write("not json\n")
-        log.append({"n": 4})  # noqa: T201 — return value unused intentionally
+        log.append({"n": 4})
 
         # _next_id should be 5 (after the 4th valid append's id=4, since the
         # malformed line was inserted *after* ids 1 and 2 but before the 3rd

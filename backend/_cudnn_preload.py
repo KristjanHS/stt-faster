@@ -43,7 +43,7 @@ def register_nvidia_dll_dirs(
     add_dll_directory: Callable[[str], object] | None = None,
     environ: MutableMapping[str, str] = os.environ,
 ) -> list[str]:
-    add = add_dll_directory or getattr(os, "add_dll_directory")  # noqa: B009 - Windows-only attribute
+    add = add_dll_directory or getattr(os, "add_dll_directory")
     dirs = sorted(str(bin_dir) for root in roots for bin_dir in Path(root).glob("*/bin") if bin_dir.is_dir())
     for directory in dirs:
         add(directory)

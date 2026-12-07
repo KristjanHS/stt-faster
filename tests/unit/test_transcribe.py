@@ -39,7 +39,7 @@ class RecordingDownloader:
         self.return_path = return_path
         self.calls: list[tuple[str, Any]] = []
 
-    def __call__(self, model_id: str, allow_patterns: Any = None, **kwargs: Any) -> str:  # noqa: ANN401
+    def __call__(self, model_id: str, allow_patterns: Any = None, **kwargs: Any) -> str:
         self.calls.append((model_id, allow_patterns))
         return self.return_path
 
@@ -49,7 +49,7 @@ class RecordingResolver:
         self.resolved_path = resolved_path
         self.calls: list[Any] = []
 
-    def __call__(self, config) -> str:  # noqa: ANN001
+    def __call__(self, config) -> str:
         self.calls.append(config)
         return self.resolved_path
 
@@ -60,7 +60,7 @@ class FixedDeviceSelector(DeviceSelector):
         self.device: DeviceType = device
         self.compute_type: ComputeType = compute_type
 
-    def select(self, config) -> tuple[DeviceType, ComputeType]:  # noqa: ANN001
+    def select(self, config) -> tuple[DeviceType, ComputeType]:
         return self.device, self.compute_type
 
 
@@ -99,7 +99,7 @@ class FakeTranscriptionInfo:
 
 
 class RecordingModel:
-    def __init__(self, segments, info):  # noqa: ANN001
+    def __init__(self, segments, info):
         self._segments = segments
         self._info = info
         self.calls: list[dict[str, Any]] = []
@@ -307,7 +307,7 @@ def test_transcribe_paths_restrict_detection_for_plus_language(tmp_path: Path, l
         preset="large8gb",
         language=language,
         preprocess_config_provider=lambda: PreprocessConfig(enabled=False),
-        preprocess_runner=lambda path, cfg: FakePreprocessResult(processed_path),  # noqa: ARG005
+        preprocess_runner=lambda path, cfg: FakePreprocessResult(processed_path),
         model_picker=picker,
     )
     for runner in (transcribe_with_baseline_params, transcribe_with_minimal_params):
@@ -316,7 +316,7 @@ def test_transcribe_paths_restrict_detection_for_plus_language(tmp_path: Path, l
             "large8gb",
             language,
             PreprocessConfig(enabled=False),
-            lambda path, cfg: FakePreprocessResult(processed_path),  # noqa: ARG005
+            lambda path, cfg: FakePreprocessResult(processed_path),
             TranscriptionConfig(),
             model_picker=picker,
         )
@@ -453,8 +453,8 @@ class TestTranscribe:
             "/path/to/audio.wav",
             preset="et-large",
             preprocess_config_provider=lambda: PreprocessConfig(enabled=False),
-            preprocess_runner=lambda path, cfg: FakePreprocessResult(processed_path, duration=10.0),  # noqa: ARG005
-            model_picker=lambda preset: model,  # noqa: ARG005
+            preprocess_runner=lambda path, cfg: FakePreprocessResult(processed_path, duration=10.0),
+            model_picker=lambda preset: model,
         )
 
         assert result["audio"] == "audio.wav"
@@ -486,8 +486,8 @@ class TestTranscribe:
             "/path/to/audio.wav",
             preset="en-distil",
             preprocess_config_provider=lambda: PreprocessConfig(enabled=False),
-            preprocess_runner=lambda path, cfg: FakePreprocessResult(processed_path),  # noqa: ARG005
-            model_picker=lambda preset: model,  # noqa: ARG005
+            preprocess_runner=lambda path, cfg: FakePreprocessResult(processed_path),
+            model_picker=lambda preset: model,
         )
 
         # Verify language parameter is None for non-Estonian models
@@ -510,8 +510,8 @@ class TestTranscribe:
             preset="large8gb",
             language=language,
             preprocess_config_provider=lambda: PreprocessConfig(enabled=False),
-            preprocess_runner=lambda path, cfg: FakePreprocessResult(processed_path),  # noqa: ARG005
-            model_picker=lambda preset: model,  # noqa: ARG005
+            preprocess_runner=lambda path, cfg: FakePreprocessResult(processed_path),
+            model_picker=lambda preset: model,
         )
 
         call_kwargs = model.calls[0]["kwargs"]
@@ -529,9 +529,9 @@ class TestTranscribe:
             "et-large",
             "multi",
             PreprocessConfig(enabled=False),
-            lambda path, cfg: FakePreprocessResult(processed_path),  # noqa: ARG005
+            lambda path, cfg: FakePreprocessResult(processed_path),
             TranscriptionConfig(),
-            model_picker=lambda preset: model,  # noqa: ARG005
+            model_picker=lambda preset: model,
         )
 
         call_kwargs = model.calls[0]["kwargs"]
@@ -549,8 +549,8 @@ class TestTranscribe:
             "/path/to/audio.wav",
             preset="et-large",
             preprocess_config_provider=lambda: PreprocessConfig(enabled=False),
-            preprocess_runner=lambda path, cfg: FakePreprocessResult(processed_path),  # noqa: ARG005
-            model_picker=lambda preset: model,  # noqa: ARG005
+            preprocess_runner=lambda path, cfg: FakePreprocessResult(processed_path),
+            model_picker=lambda preset: model,
         )
 
         assert "duration" not in result
@@ -567,8 +567,8 @@ class TestTranscribe:
             "/very/long/path/to/audio.wav",
             preset="et-large",
             preprocess_config_provider=lambda: PreprocessConfig(enabled=False),
-            preprocess_runner=lambda path, cfg: FakePreprocessResult(processed_path),  # noqa: ARG005
-            model_picker=lambda preset: model,  # noqa: ARG005
+            preprocess_runner=lambda path, cfg: FakePreprocessResult(processed_path),
+            model_picker=lambda preset: model,
         )
 
         assert result["audio"] == "audio.wav"
@@ -586,8 +586,8 @@ class TestTranscribe:
             preset="et-large",
             language="en",
             preprocess_config_provider=lambda: PreprocessConfig(enabled=False),
-            preprocess_runner=lambda path, cfg: FakePreprocessResult(processed_path, duration=12.0),  # noqa: ARG005, ARG001
-            model_picker=lambda preset: model,  # noqa: ARG005
+            preprocess_runner=lambda path, cfg: FakePreprocessResult(processed_path, duration=12.0),
+            model_picker=lambda preset: model,
             metrics_collector=collected.append,
         )
 
@@ -663,7 +663,7 @@ class TestTranscribeToText:
 
         def fake_transcribe(
             audio_path: str, preset: str, language: str | None = None, **_kwargs: Any
-        ) -> dict[str, Any]:  # noqa: ARG001
+        ) -> dict[str, Any]:
             return payload
 
         text_path = tmp_path / "out.txt"
@@ -684,7 +684,7 @@ class TestTranscribeToText:
 
         def fake_transcribe(
             audio_path: str, preset: str, language: str | None = None, **_kwargs: Any
-        ) -> dict[str, Any]:  # noqa: ARG001
+        ) -> dict[str, Any]:
             return payload
 
         text_path = tmp_path / "out.txt"
@@ -700,7 +700,7 @@ class TestTranscribeToText:
 
         def fake_transcribe(
             audio_path: str, preset: str, language: str | None = None, **_kwargs: Any
-        ) -> dict[str, Any]:  # noqa: ARG001
+        ) -> dict[str, Any]:
             return payload
 
         text_path = tmp_path / "out.txt"
@@ -721,7 +721,7 @@ class TestTranscribeToText:
 
         def fake_transcribe(
             audio_path: str, preset: str, language: str | None = None, **_kwargs: Any
-        ) -> dict[str, Any]:  # noqa: ARG001
+        ) -> dict[str, Any]:
             return payload
 
         text_path = tmp_path / "out.txt"
@@ -756,8 +756,8 @@ class TestTranscribeDiarize:
             "/path/to/audio.wav",
             preset="et-large",
             preprocess_config_provider=lambda: PreprocessConfig(enabled=False),
-            preprocess_runner=lambda path, cfg: FakePreprocessResult(processed_path, duration=5.0),  # noqa: ARG005
-            model_picker=lambda preset: model,  # noqa: ARG005
+            preprocess_runner=lambda path, cfg: FakePreprocessResult(processed_path, duration=5.0),
+            model_picker=lambda preset: model,
             diarize=True,
             num_speakers=3,
             diarize_runner=fake_runner,
@@ -785,8 +785,8 @@ class TestTranscribeDiarize:
             "/path/to/audio.wav",
             preset="et-large",
             preprocess_config_provider=lambda: PreprocessConfig(enabled=False),
-            preprocess_runner=lambda path, cfg: FakePreprocessResult(processed_path, duration=5.0),  # noqa: ARG005
-            model_picker=lambda preset: model,  # noqa: ARG005
+            preprocess_runner=lambda path, cfg: FakePreprocessResult(processed_path, duration=5.0),
+            model_picker=lambda preset: model,
             diarize=True,
             diarize_runner=fake_runner,
             reporter=reporter,
@@ -803,7 +803,7 @@ class TestTranscribeDiarize:
         ]
 
     def test_executor_path_reports_the_same_stages(self, tmp_path: Path) -> None:
-        from backend.variants.executor import _run_transcription  # pyright: ignore[reportPrivateUsage]  # noqa: PLC0415
+        from backend.variants.executor import _run_transcription  # pyright: ignore[reportPrivateUsage]
 
         def fake_runner(_audio_path: str, **kwargs: Any) -> list[Any]:
             kwargs["on_progress"]("segmentation", None, None)
@@ -822,14 +822,14 @@ class TestTranscribeDiarize:
             requested_language="et",
             applied_language="et",
             preprocess_config=PreprocessConfig(enabled=False),
-            preprocess_runner=lambda path, cfg: FakePreprocessResult(processed_path, duration=5.0),  # noqa: ARG005
+            preprocess_runner=lambda path, cfg: FakePreprocessResult(processed_path, duration=5.0),
             transcribe_kwargs={"language": "et"},
             metrics_collector=None,
             can_track_skips=False,
             log_label="baseline",
             diarize=True,
             diarize_runner=fake_runner,
-            model_picker=lambda preset: model,  # noqa: ARG005
+            model_picker=lambda preset: model,
             reporter=reporter,
         )
 
@@ -852,15 +852,15 @@ class TestTranscribeDiarize:
             info,
         )
 
-        def sentinel_runner(*args: Any, **kwargs: Any) -> list[Any]:  # noqa: ARG001
+        def sentinel_runner(*args: Any, **kwargs: Any) -> list[Any]:
             raise AssertionError("diarize runner should not be called when diarize=False")
 
         transcribe(
             "/path/to/audio.wav",
             preset="et-large",
             preprocess_config_provider=lambda: PreprocessConfig(enabled=False),
-            preprocess_runner=lambda path, cfg: FakePreprocessResult(processed_path, duration=5.0),  # noqa: ARG005
-            model_picker=lambda preset: model,  # noqa: ARG005
+            preprocess_runner=lambda path, cfg: FakePreprocessResult(processed_path, duration=5.0),
+            model_picker=lambda preset: model,
             diarize=False,
             diarize_runner=sentinel_runner,
         )
@@ -873,7 +873,7 @@ class TestTranscribeAndSave:
         """transcribe_and_save must forward diarize/num_speakers to transcribe_fn."""
         captured_calls: list[dict[str, Any]] = []
 
-        def fake_transcribe(audio_path: str, preset: str, **kwargs: Any) -> dict[str, Any]:  # noqa: ARG001
+        def fake_transcribe(audio_path: str, preset: str, **kwargs: Any) -> dict[str, Any]:
             captured_calls.append(kwargs)
             return {"segments": [], "language": "et"}
 
@@ -895,7 +895,7 @@ class TestTranscribeAndSave:
         """output_format='both' must forward diarize to both txt and json writers."""
         captured_calls: list[dict[str, Any]] = []
 
-        def fake_transcribe(audio_path: str, preset: str, **kwargs: Any) -> dict[str, Any]:  # noqa: ARG001
+        def fake_transcribe(audio_path: str, preset: str, **kwargs: Any) -> dict[str, Any]:
             captured_calls.append(kwargs)
             return {"segments": [], "language": "et"}
 

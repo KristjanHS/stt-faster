@@ -826,7 +826,7 @@ def transcribe(
             if num_speakers < 2:
                 raise ValueError(f"num_speakers must be >= 2 when diarize=True, got {num_speakers}")
 
-            from backend.diarize import annotate as diarize_annotate  # noqa: PLC0415
+            from backend.diarize import annotate as diarize_annotate
 
             audio_minutes = (total_audio_duration or 0) / 60
             LOGGER.info(

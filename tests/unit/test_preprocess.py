@@ -75,7 +75,7 @@ def test_inspect_audio_parses_ffprobe(tmp_path: Path) -> None:
         ]
     }
 
-    def fake_check_output(cmd: list[str], stderr: Any, text: bool) -> str:  # noqa: ARG001
+    def fake_check_output(cmd: list[str], stderr: Any, text: bool) -> str:
         return json.dumps(payload)
 
     info = inspect_audio(fake_audio, run_command=fake_check_output)
@@ -88,7 +88,7 @@ def test_inspect_audio_rejects_empty_file(tmp_path: Path) -> None:
     fake_audio.write_bytes(b"")
 
     with pytest.raises(PreprocessError) as excinfo:
-        inspect_audio(fake_audio, run_command=lambda *args, **kwargs: "")  # noqa: ARG005
+        inspect_audio(fake_audio, run_command=lambda *args, **kwargs: "")
 
     assert "empty" in str(excinfo.value)
 
@@ -97,7 +97,7 @@ def test_inspect_audio_formats_ffprobe_errors(tmp_path: Path) -> None:
     fake_audio = tmp_path / "broken.wav"
     fake_audio.write_bytes(b"data")
 
-    def fake_check_output(cmd: list[str], stderr: Any, text: bool) -> str:  # noqa: ARG001
+    def fake_check_output(cmd: list[str], stderr: Any, text: bool) -> str:
         raise subprocess.CalledProcessError(
             returncode=1,
             cmd=cmd,
@@ -118,7 +118,7 @@ def test_inspect_audio_formats_ffprobe_errors(tmp_path: Path) -> None:
 
 def test_preprocess_audio_disabled_passthrough(
     dummy_audio_info_mono,
-    tmp_path: Path,  # noqa: ANN001
+    tmp_path: Path,
 ) -> None:
     fake_audio = tmp_path / "input.wav"
     fake_audio.write_bytes(b"data")
@@ -134,7 +134,7 @@ def test_preprocess_audio_disabled_passthrough(
     assert result.profile == "disabled"
 
 
-def test_preprocess_audio_runs_downmix(preprocess_pipeline_stubs, tmp_path: Path) -> None:  # noqa: ANN001
+def test_preprocess_audio_runs_downmix(preprocess_pipeline_stubs, tmp_path: Path) -> None:
     fake_audio = tmp_path / "input.wav"
     fake_audio.write_bytes(b"data")
 

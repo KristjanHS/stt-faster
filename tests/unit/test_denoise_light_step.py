@@ -11,14 +11,14 @@ from backend.preprocess.errors import StepExecutionError
 from backend.preprocess.steps import denoise_light
 
 
-def test_apply_light_denoise_invokes_spectral_gate(tmp_path: Path) -> None:  # noqa: ANN001
+def test_apply_light_denoise_invokes_spectral_gate(tmp_path: Path) -> None:
     input_path = tmp_path / "input.wav"
     samples = np.linspace(-0.5, 0.5, 1600, dtype=np.float32)
     sf.write(input_path, samples, 16_000, subtype="PCM_16")
 
     calls: dict[str, Any] = {}
 
-    def fake_reducer(y, sr, **kwargs):  # noqa: ANN001
+    def fake_reducer(y, sr, **kwargs):
         calls["audio_dtype"] = getattr(y, "dtype", None)
         calls["rate"] = sr
         calls["kwargs"] = kwargs
@@ -55,12 +55,12 @@ def test_apply_light_denoise_rejects_rate_mismatch(tmp_path: Path) -> None:
     assert "unexpected sample rate" in str(excinfo.value).lower()
 
 
-def test_apply_light_denoise_wraps_processing_error(tmp_path: Path) -> None:  # noqa: ANN001
+def test_apply_light_denoise_wraps_processing_error(tmp_path: Path) -> None:
     input_path = tmp_path / "input.wav"
     samples = np.ones(1600, dtype=np.float32)
     sf.write(input_path, samples, 16_000, subtype="PCM_16")
 
-    def failing_reducer(*args, **kwargs):  # noqa: ANN001,ARG001
+    def failing_reducer(*args, **kwargs):
         raise RuntimeError("spectral gate failed")
 
     with pytest.raises(StepExecutionError) as excinfo:
@@ -79,10 +79,10 @@ def test_apply_light_denoise_wraps_write_error(tmp_path: Path) -> None:
     samples = np.ones(1600, dtype=np.float32)
     sf.write(input_path, samples, 16_000, subtype="PCM_16")
 
-    def _boom(*args, **kwargs):  # noqa: ANN001,ARG001
+    def _boom(*args, **kwargs):
         raise OSError("disk full")
 
-    def passthrough(y, sr, **kwargs):  # noqa: ANN001,ARG001
+    def passthrough(y, sr, **kwargs):
         return y
 
     with pytest.raises(StepExecutionError) as excinfo:

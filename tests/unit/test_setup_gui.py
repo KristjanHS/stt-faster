@@ -427,14 +427,14 @@ class _FakeReg:
     def __init__(self) -> None:
         self.keys: dict[str, dict[str, Any]] = {}
 
-    def CreateKey(self, _root: str, name: str) -> Any:  # noqa: N802 - winreg's API
+    def CreateKey(self, _root: str, name: str) -> Any:
         self.keys.setdefault(name, {})
         return contextlib.nullcontext(name)
 
-    def SetValueEx(self, key: str, name: str, _reserved: int, _kind: int, value: Any) -> None:  # noqa: N802
+    def SetValueEx(self, key: str, name: str, _reserved: int, _kind: int, value: Any) -> None:
         self.keys[key][name] = value
 
-    def DeleteKey(self, _root: str, name: str) -> None:  # noqa: N802
+    def DeleteKey(self, _root: str, name: str) -> None:
         if name not in self.keys:
             raise FileNotFoundError(name)
         del self.keys[name]

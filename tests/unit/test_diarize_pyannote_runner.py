@@ -247,9 +247,7 @@ def test_import_opts_out_of_pyannote_metrics() -> None:
         "import backend.diarize.pyannote_runner\n"
         "sys.stdout.write(os.environ.get('PYANNOTE_METRICS_ENABLED', '<unset>'))\n"
     )
-    result = subprocess.run(  # noqa: S603
-        [sys.executable, "-c", probe], env=env, capture_output=True, text=True, check=True
-    )
+    result = subprocess.run([sys.executable, "-c", probe], env=env, capture_output=True, text=True, check=True)
     assert result.stdout == "0"
 
 

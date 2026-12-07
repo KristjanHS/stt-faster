@@ -117,7 +117,7 @@ def preprocess_pipeline_stubs(
         output_path.write_bytes(b"denoised")
         return StepMetrics(name="denoise_light", backend=str(input_path), duration=0.01)
 
-    def fake_snr(path: Path, sample_rate: int, channels: int) -> float:  # noqa: ARG001
+    def fake_snr(path: Path, sample_rate: int, channels: int) -> float:
         if "input" in calls and path == calls["input"]:
             return 1.0
         return 3.0
@@ -126,7 +126,7 @@ def preprocess_pipeline_stubs(
     temp_root.mkdir()
     temp_dir = _SentinelTempDir(base=temp_root)
 
-    def temp_dir_factory(*, prefix: str, dir: str | None = None):  # noqa: ARG001
+    def temp_dir_factory(*, prefix: str, dir: str | None = None):
         return temp_dir
 
     return {

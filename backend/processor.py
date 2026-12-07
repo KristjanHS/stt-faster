@@ -30,7 +30,7 @@ def probe_duration(path: str, inspect: Callable[[Path], AudioInfo] = inspect_aud
     """Audio seconds of ``path`` via ffprobe, or None when it can't be read — never raises (it only feeds an ETA)."""
     try:
         seconds = inspect(Path(path)).duration
-    except Exception:  # noqa: BLE001 - a bad file fails later in its own isolated process_file
+    except Exception:
         LOGGER.debug("Duration probe failed for %s", path, exc_info=True)
         return None
     return seconds if seconds is not None and math.isfinite(seconds) else None

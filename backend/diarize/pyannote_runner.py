@@ -97,7 +97,7 @@ class _DiarizeProgressHook:
             return
         try:
             self._on_progress(step_name, completed, total)
-        except Exception:  # noqa: BLE001
+        except Exception:
             LOGGER.debug("Diarization progress callback failed", exc_info=True)
 
     def __call__(

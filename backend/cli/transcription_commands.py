@@ -190,7 +190,7 @@ def _parse_variant_numbers(args: argparse.Namespace) -> tuple[list[int], str | N
     return variant_numbers, None
 
 
-def _validate_variants(variant_numbers: list[int]) -> tuple[list[Any], str | None]:  # noqa: ANN401
+def _validate_variants(variant_numbers: list[int]) -> tuple[list[Any], str | None]:
     """Validate that all variant numbers exist.
 
     Args:
@@ -211,7 +211,7 @@ def _validate_variants(variant_numbers: list[int]) -> tuple[list[Any], str | Non
 def _process_single_variant(
     args: argparse.Namespace,
     input_folder: Path,
-    variant: Any,  # noqa: ANN401
+    variant: Any,
     *,
     run_log_path: Path | None = None,
     model_picker: Callable[[str], Any] | None = None,
@@ -400,7 +400,7 @@ def _run_single_variant(
 def _process_multi_variant(
     args: argparse.Namespace,
     input_folder: Path,
-    variants: list[Any],  # noqa: ANN401
+    variants: list[Any],
     *,
     run_log_path: Path | None = None,
     model_picker: Callable[[str], Any] | None = None,

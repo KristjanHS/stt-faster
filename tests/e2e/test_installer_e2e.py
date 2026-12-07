@@ -41,7 +41,7 @@ def installer_env(home: Path, tmp: Path) -> dict[str, str]:
 
 def run_setup(env: dict[str, str], *args: str) -> None:
     cmd = [sys.executable, "-m", "installer.setup_gui", "--headless", *args]
-    result = subprocess.run(cmd, env=env, cwd=env["HOME"], capture_output=True, text=True, timeout=3600, check=False)  # noqa: S603
+    result = subprocess.run(cmd, env=env, cwd=env["HOME"], capture_output=True, text=True, timeout=3600, check=False)
     assert result.returncode == 0, f"{args} failed:\n{result.stdout[-4000:]}\n{result.stderr[-4000:]}"
 
 

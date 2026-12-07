@@ -34,7 +34,7 @@ if _legacy_hf_transfer and "HF_XET_HIGH_PERFORMANCE" not in os.environ:
     os.environ["HF_XET_HIGH_PERFORMANCE"] = _legacy_hf_transfer
 
 
-def pytest_sessionstart(session: pytest.Session) -> None:  # noqa: D401
+def pytest_sessionstart(session: pytest.Session) -> None:
     """Ensure report directories exist; preserve service URLs in local runs."""
     REPORTS_DIR.mkdir(parents=True, exist_ok=True)
     LOGS_DIR.mkdir(parents=True, exist_ok=True)

@@ -98,7 +98,7 @@ def apply_light_denoise(
     }
     try:
         denoised = _call_reducer(reducer, reducer_kwargs)
-    except Exception as exc:  # noqa: BLE001 - propagate wrapped failure
+    except Exception as exc:
         raise StepExecutionError(_STEP_NAME, f"noisereduce failed: {exc}") from exc
 
     default_writer = cast(Callable[..., object], sf.write)  # pyright: ignore[reportUnknownMemberType]
