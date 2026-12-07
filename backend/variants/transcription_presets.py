@@ -99,7 +99,7 @@ def create_project_config(**overrides: Any) -> TranscriptionConfig:
 def create_baseline_config() -> TranscriptionConfig:
     """Create a true baseline config with no overrides.
 
-    Returns a TranscriptionConfig with empty _explicit_fields, meaning
+    Returns a TranscriptionConfig with empty explicit_fields, meaning
     no parameters will be passed to model.transcribe(), allowing
     faster-whisper to use its own internal defaults for all parameters.
 

@@ -13,7 +13,7 @@ from collections.abc import Callable
 from rich import get_console
 
 from backend.model_config import get_preset
-from backend.preprocess.config import PreprocessConfig
+from backend.preprocess.config import PreprocessConfig, TranscriptionConfig
 from backend.preprocess.orchestrator import PreprocessResult
 from backend.progress import REPORTER, ProgressReporter
 from backend.run_config import VariantRunContext
@@ -89,7 +89,7 @@ def create_variant_preprocess_runner(
         )
 
 
-def create_variant_transcribe_config(variant: Variant) -> Any:  # TranscriptionConfig
+def create_variant_transcribe_config(variant: Variant) -> TranscriptionConfig:
     """Create transcription config for a variant.
 
     Args:
@@ -101,10 +101,10 @@ def create_variant_transcribe_config(variant: Variant) -> Any:  # TranscriptionC
     return variant.transcription_config
 
 
-def is_baseline_config(config: Any) -> bool:  # TranscriptionConfig
+def is_baseline_config(config: TranscriptionConfig) -> bool:
     """Check if a TranscriptionConfig is a true baseline (uses library defaults).
 
-    A baseline config uses _explicit_fields to track which parameters are set.
+    A baseline config uses explicit_fields to track which parameters are set.
     For baseline, either no fields are explicitly set (true baseline) or
     only vad_filter is explicitly set (no-VAD baseline).
 
@@ -114,11 +114,7 @@ def is_baseline_config(config: Any) -> bool:  # TranscriptionConfig
     Returns:
         True if config is a baseline config, False otherwise
     """
-    # Check if config has _explicit_fields tracking
-    if not hasattr(config, "_explicit_fields"):
-        return False
-
-    explicit = config._explicit_fields
+    explicit = config.explicit_fields
     # Baseline: empty explicit fields, or only vad_filter, or vad_filter + word_timestamps
     return (
         len(explicit) == 0
@@ -127,10 +123,10 @@ def is_baseline_config(config: Any) -> bool:  # TranscriptionConfig
     )
 
 
-def is_minimal_config(config: Any) -> bool:  # TranscriptionConfig
+def is_minimal_config(config: TranscriptionConfig) -> bool:
     """Check if a TranscriptionConfig is a minimal config.
 
-    A minimal config uses _explicit_fields to track which parameters are set.
+    A minimal config uses explicit_fields to track which parameters are set.
     For minimal configs, only a small set of allowed parameters should be
     explicitly set (beam_size, word_timestamps, task, plus optional overrides).
 
@@ -140,11 +136,7 @@ def is_minimal_config(config: Any) -> bool:  # TranscriptionConfig
     Returns:
         True if config is minimal, False otherwise
     """
-    # Check if config has _explicit_fields tracking
-    if not hasattr(config, "_explicit_fields"):
-        return False
-
-    explicit = config._explicit_fields
+    explicit = config.explicit_fields
     # Minimal configs can have beam_size, word_timestamps, task, and various overrides
     # If it's a baseline (empty or only vad_filter), it's not minimal
     if len(explicit) == 0 or (len(explicit) == 1 and "vad_filter" in explicit):
@@ -931,10 +923,7 @@ def transcribe_with_minimal_params(
     if transcribe_kwargs.get("vad_filter") is True:
         vad_params = dict(getattr(transcription_config, "vad_parameters", {}))
         # Merge vad_threshold only if it was explicitly set (not just config default).
-        vad_threshold_explicit = (
-            hasattr(transcription_config, "_explicit_fields")
-            and "vad_threshold" in transcription_config._explicit_fields
-        )
+        vad_threshold_explicit = "vad_threshold" in transcription_config.explicit_fields
         if vad_threshold_explicit and transcription_config.vad_threshold is not None:
             vad_params["threshold"] = transcription_config.vad_threshold
         if vad_params:

@@ -311,6 +311,11 @@ class TranscriptionConfig:
         setattr(self, key, value)
         self._explicit_fields.add(key)
 
+    @property
+    def explicit_fields(self) -> frozenset[str]:
+        """Names of the fields set via `set()`."""
+        return frozenset(self._explicit_fields)
+
     def to_kwargs(self) -> dict[str, Any]:
         """Return only explicitly set fields as kwargs dict.
 
