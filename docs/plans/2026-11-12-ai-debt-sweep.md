@@ -1,6 +1,6 @@
 # stt-faster — AI-debt sweep 2026-11-12
 
-Status: OPEN — Stages 1–12 shipped (`76f362e`..`2ea5dbd`); Stage 13 review ran over `f651c0d..HEAD`, fixes in flight.
+Status: OPEN — Stages 1–13 shipped (`76f362e`..`87d072f`); only the Stage 8 guard commit remains.
 Stage 8 guard NOT committed: needs `\.jscpd-baseline\.json$|` in the detect-secrets `exclude` of
 `.pre-commit-config.yaml` (edit permission-gated); then `make clones-baseline` + commit.
 [USER DECIDED 2026-12-07]: run order — autopilot plan first, this sweep second.
@@ -488,3 +488,4 @@ Guard for the whole stage (R10): `make clones` fails on a clone absent from the 
    [USER DECIDED 2026-12-07]: new keys in autopilot files (`scripts/transcribe_manager.py` autopilot code, its tests) are accepted.
 2. `pytest tests/unit tests/integration -q --no-cov`, `make pyright`, `ruff check .`, `make pre-commit`.
 3. Dispatch `code-reviewer` over `f651c0d..HEAD` (`65611a2` was rewritten away).
+- Outcome: every fixed class down (7 at 0); the 4 R5 cycles gone both ways; 1 new grimp `import-cycle` key — triage in the next sweep.
