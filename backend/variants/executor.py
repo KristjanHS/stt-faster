@@ -79,7 +79,6 @@ def create_variant_preprocess_runner(
         # Use standard step-based preprocessing
         return create_preprocess_runner(
             variant.preprocess_steps,
-            preprocess_config,
             variant_number=variant.number,
             variant_description=variant.name,
             base_name=base_name,

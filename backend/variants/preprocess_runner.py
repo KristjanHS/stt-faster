@@ -87,7 +87,6 @@ def _execute_step_with_registry(
 
 def create_preprocess_runner(
     steps: list[Any],  # list[PreprocessStep]
-    base_config: PreprocessConfig,
     *,
     variant_number: int | None = None,
     variant_description: str | None = None,
@@ -124,7 +123,6 @@ def create_preprocess_runner(
 
         # Process steps
         current_path = Path(input_path)
-        step_index = 0
         temp_dir = None  # Initialize to avoid unbound variable warning
 
         enabled_steps = [step for step in steps if step.enabled]
@@ -132,7 +130,7 @@ def create_preprocess_runner(
         if enabled_steps:
             temp_dir = TemporaryDirectory(prefix="stt-preprocess_", dir=merged_config.temp_dir)
 
-            for step in enabled_steps:
+            for step_index, step in enumerate(enabled_steps):
                 current_path, step_metric = _execute_step_with_registry(
                     step=step,
                     current_path=current_path,
@@ -148,7 +146,6 @@ def create_preprocess_runner(
                     original_filename=Path(input_path).name,
                 )
                 step_metrics.append(step_metric)
-                step_index += 1
 
             # Copy final result to output path
             shutil.copy2(str(current_path), str(output_path))
