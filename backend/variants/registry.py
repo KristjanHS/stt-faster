@@ -257,7 +257,6 @@ def get_builtin_variants() -> list[Variant]:
     - Variant 63: Variant 58 without volume amplification
     """
     all_variants = _get_all_variants()
-    # active_variant_numbers = {1} | {36} | set(range(42, 46)) | set(range(52, 54))
     active_variant_numbers = {60, 61, 62, 63}
 
     return [v for v in all_variants if v.number in active_variant_numbers]

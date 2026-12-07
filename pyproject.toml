@@ -132,7 +132,7 @@ exclude = [".git", "__pycache__", ".venv", "venv", "build", "dist", "scripts/var
 # E305: expected-2-blank-lines-after-function-or-class
 # E402: module-import-not-at-top-of-file
 ignore = ["E203", "E401", "E302", "E305", "E402"]
-select = ["E", "F", "W", "T201", "UP017", "UP035", "RUF100", "SLF001"]
+select = ["E", "F", "W", "T201", "UP017", "UP035", "RUF100", "SLF001", "ERA001"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/unit/test_setup_gui.py" = ["SLF001"]
