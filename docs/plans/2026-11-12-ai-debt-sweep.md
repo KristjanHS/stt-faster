@@ -1,6 +1,6 @@
 # stt-faster — AI-debt sweep 2026-11-12
 
-Status: OPEN — Stages 1–4 shipped (`76f362e`..`3102fce`; 1.x and 3.x each landed as one commit); next Stage 5.1.
+Status: OPEN — Stages 1–7 shipped (`76f362e`..`ac928be`; 5.2+5.3 and 5.4+6.1 each landed as one commit); next Stage 8.1.
 [USER DECIDED 2026-12-07]: run order — autopilot plan first, this sweep second.
 Census: `docs/plans/2026-11-12-ai-debt-sweep.census.json` @ `65611a2`; prior: none.
 [USER DECIDED 2026-12-07]: the census JSON is local-only (`.git/info/exclude`) — never `git add` it.
