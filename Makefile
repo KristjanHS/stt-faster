@@ -4,7 +4,7 @@
 # Setup
 .PHONY: setup-hooks setup-uv sync use-cpu use-gpu show-variant export-reqs export-reqs-cpu export-reqs-cu130 install-act setup-act new-project-bootstrap new-project-cleanup new-project-post new-project-git-setup
 # Lint / Type Check
-.PHONY: ruff-format ruff-fix yamlfmt pyright pre-commit
+.PHONY: ruff-format ruff-fix yamlfmt pyright pre-commit deptry
 # Tests
 .PHONY: check unit integration e2e verify-variants
 # Audio
@@ -398,6 +398,11 @@ pre-commit:
 	# Keep test deps installed to avoid breaking local test runs after this target
 	UV_CACHE_DIR=./.uv-cache PRE_COMMIT_HOME=./.pre-commit-cache uv sync --extra "$$(./scripts/select_variant.sh)" --group dev --group test --frozen
 	UV_CACHE_DIR=./.uv-cache PRE_COMMIT_HOME=./.pre-commit-cache uv run pre-commit run --all-files
+	$(MAKE) deptry
+
+# Unused/missing dependency guard; runtime-only pins live in [tool.deptry.per_rule_ignores]
+deptry:
+	uvx deptry==0.25.1 .
 
 # Next patch version by default; BUMP=minor|major or V=X.Y.Z overrides
 release:
