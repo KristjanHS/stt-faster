@@ -8,16 +8,10 @@ labels by chronological appearance so SPEAKER_00 is always the first speaker.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Any
 from collections.abc import Callable
+from typing import Any
 
-
-@dataclass(frozen=True)
-class SpeakerTurn:
-    start: float
-    end: float
-    speaker: str
+from backend.diarize.types import SpeakerTurn
 
 
 def overlap_assign(

@@ -35,7 +35,7 @@ os.environ.setdefault("PYANNOTE_METRICS_ENABLED", "0")
 
 from backend.diarize.errors import DiarizationConfigError, DiarizationRuntimeError
 from backend.diarize.model import resolve_model_dir
-from backend.diarize.pipeline import SpeakerTurn
+from backend.diarize.types import SpeakerTurn
 
 if TYPE_CHECKING:
     import torch

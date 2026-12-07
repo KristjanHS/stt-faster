@@ -9,6 +9,97 @@ These tests validate that the codebase follows architectural rules:
 import ast
 from pathlib import Path
 
+_REPO_ROOT = Path(__file__).resolve().parent.parent.parent
+
+# Import cycles in backend/ still open; each AI-debt sweep Stage 5.x slice deletes one entry.
+_ALLOWED_CYCLES: set[frozenset[str]] = {
+    frozenset({"backend.run_config", "backend.variants", "backend.variants.executor"}),
+    frozenset({"backend.variants.preprocess_steps", "backend.variants.steps"}),
+    frozenset({"backend.components", "backend.processor"}),
+}
+
+
+def _module_name(path: Path, root: Path) -> str:
+    parts = list(path.relative_to(root).with_suffix("").parts)
+    if parts[-1] == "__init__":
+        parts.pop()
+    return ".".join(parts)
+
+
+def _import_graph(package_dir: Path) -> dict[str, set[str]]:
+    """Map each module to the package-internal modules it imports (function-local and TYPE_CHECKING included)."""
+    root = package_dir.parent
+    package = package_dir.name
+    modules = {_module_name(p, root): p for p in package_dir.rglob("*.py") if "__pycache__" not in p.parts}
+    graph: dict[str, set[str]] = {name: set() for name in modules}
+    for name, path in modules.items():
+        is_pkg = path.name == "__init__.py"
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            targets: list[str] = []
+            if isinstance(node, ast.Import):
+                targets = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                base = node.module or ""
+                if node.level:
+                    anchor = name.split(".")
+                    anchor = anchor if is_pkg else anchor[:-1]
+                    anchor = anchor[: len(anchor) - (node.level - 1)]
+                    base = ".".join([*anchor, base]) if base else ".".join(anchor)
+                targets = [f"{base}.{a.name}" if f"{base}.{a.name}" in modules else base for a in node.names]
+            for target in targets:
+                while target and target not in modules:
+                    target = target.rpartition(".")[0]
+                # Importing a.b.c also runs a.b/__init__; the importer's own ancestors are already loaded.
+                while target.split(".")[0] == package and target != name and not name.startswith(f"{target}."):
+                    if target in modules:
+                        graph[name].add(target)
+                    target = target.rpartition(".")[0]
+    return graph
+
+
+def _cycles(graph: dict[str, set[str]]) -> set[frozenset[str]]:
+    """Return every strongly connected component with more than one module (Tarjan)."""
+    index: dict[str, int] = {}
+    low: dict[str, int] = {}
+    stack: list[str] = []
+    on_stack: set[str] = set()
+    found: set[frozenset[str]] = set()
+
+    def visit(node: str) -> None:
+        index[node] = low[node] = len(index)
+        stack.append(node)
+        on_stack.add(node)
+        for nxt in graph[node]:
+            if nxt not in index:
+                visit(nxt)
+                low[node] = min(low[node], low[nxt])
+            elif nxt in on_stack:
+                low[node] = min(low[node], index[nxt])
+        if low[node] == index[node]:
+            component: set[str] = set()
+            while True:
+                member = stack.pop()
+                on_stack.discard(member)
+                component.add(member)
+                if member == node:
+                    break
+            if len(component) > 1:
+                found.add(frozenset(component))
+
+    for node in sorted(graph):
+        if node not in index:
+            visit(node)
+    return found
+
+
+def test_backend_has_no_import_cycles():
+    """Every import cycle in backend/ must be on the shrinking allowlist; a fixed cycle must leave it."""
+    cycles = _cycles(_import_graph(_REPO_ROOT / "backend"))
+    assert cycles == _ALLOWED_CYCLES, (
+        f"new cycles: {sorted(sorted(c) for c in cycles - _ALLOWED_CYCLES)}; "
+        f"fixed but still allowlisted: {sorted(sorted(c) for c in _ALLOWED_CYCLES - cycles)}"
+    )
+
 
 def _imports_backend(module_path: Path) -> bool:
     """Detect whether a module imports backend components."""
