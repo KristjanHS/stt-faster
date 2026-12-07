@@ -1,0 +1,135 @@
+"""Unit tests for backend.autopilot (config, ingest stability, slicing, vote, dry-run pass)."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import replace
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from backend.autopilot import (
+    AutopilotConfig,
+    SliceResult,
+    decide,
+    load_config,
+    make_detector,
+    run_pass,
+    slice_windows,
+    stable_wavs,
+)
+from scripts.transcribe_manager import create_parser
+
+EXAMPLE = Path(__file__).resolve().parents[2] / "scripts" / "autopilot.example.toml"
+CODES = {"et": "et", "fi": "et", "en": "en-ja", "ja": "en-ja"}
+BOTH = ("et", "en-ja")
+
+
+def _cfg(tmp: Path) -> AutopilotConfig:
+    for name in ("inbox", "input", "archive"):
+        (tmp / name).mkdir()
+    cfg = load_config(EXAMPLE)
+    return replace(cfg, inbox=tmp / "inbox", input=tmp / "input", archive=tmp / "archive")
+
+
+def _touch(path: Path, mtime: float) -> Path:
+    path.write_bytes(b"x")
+    os.utime(path, (mtime, mtime))
+    return path
+
+
+def _r(lang: str, prob: float = 0.9) -> SliceResult:
+    return SliceResult(0.0, lang, prob)
+
+
+def test_example_config_loads_routes_and_code_map() -> None:
+    cfg = load_config(EXAMPLE)
+    assert cfg.code_routes == CODES
+    assert cfg.routes["en-ja"].preset == "large8gb"
+    assert cfg.routes["et"].preset is None
+    assert cfg.slice_positions == (0.25, 0.5, 0.75)
+
+
+def test_stable_wavs_skips_fresh_and_non_wav(tmp_path: Path) -> None:
+    now = 10_000.0
+    old = _touch(tmp_path / "old.WAV", now - 121)
+    _touch(tmp_path / "fresh.wav", now - 30)
+    _touch(tmp_path / "notes.txt", now - 500)
+    (tmp_path / "sub").mkdir()
+    _touch(tmp_path / "sub" / "nested.wav", now - 500)
+    assert stable_wavs(tmp_path, now, 120) == [old]
+
+
+def test_slice_windows_centred_and_clamped() -> None:
+    assert slice_windows(1000.0, (0.25, 0.5, 0.75), 30) == [(235.0, 30), (485.0, 30), (735.0, 30)]
+    assert slice_windows(100.0, (0.0, 1.0), 30) == [(0.0, 30), (70.0, 30)]
+
+
+def test_short_wav_is_one_whole_file_slice() -> None:
+    assert slice_windows(89.0, (0.25, 0.5, 0.75), 30) == [(0.0, 89.0)]
+
+
+@pytest.mark.parametrize(
+    ("langs", "routes", "both"),
+    [
+        (["et", "et", "et"], ("et",), False),
+        (["fi", "et", "en"], ("et",), False),
+        (["en", "ja", "et"], ("en-ja",), False),
+        (["et", "en", "de"], BOTH, True),
+        (["de", "de", "de"], BOTH, True),
+        (["en"], ("en-ja",), False),
+    ],
+)
+def test_vote_routes(langs: list[str], routes: tuple[str, ...], both: bool) -> None:
+    decision = decide([_r(lang) for lang in langs], CODES, BOTH, 0.5)
+    assert (decision.routes, decision.both) == (routes, both)
+
+
+def test_low_mean_prob_runs_both_routes() -> None:
+    decision = decide([_r("et", 0.4), _r("et", 0.5), _r("en", 0.9)], CODES, BOTH, 0.5)
+    assert decision.routes == BOTH
+    assert decision.lang == "et"
+    assert decision.prob == pytest.approx(0.45)
+
+
+def test_detector_scores_each_window(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path)
+    seen: list[tuple[float, float]] = []
+
+    def reader(_path: Path, start: float, length: float) -> np.ndarray:
+        seen.append((start, length))
+        return np.zeros(1, dtype=np.float32)
+
+    detect = make_detector(cfg, lambda _a: ("et", 0.8), reader=reader, duration=lambda _p: 1000.0)
+    assert [r.lang for r in detect(tmp_path / "a.wav")] == ["et"] * 3
+    assert seen == [(235.0, 30.0), (485.0, 30.0), (735.0, 30.0)]
+
+
+def test_dry_run_detects_incoming_and_input_but_moves_nothing(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path)
+    now = 10_000.0
+    incoming = _touch(cfg.inbox / "rec.wav", now - 300)
+    _touch(cfg.inbox / "syncing.wav", now - 10)
+    manual = _touch(cfg.input / "manual.wav", now - 300)
+    detected: list[Path] = []
+
+    def detector(path: Path) -> list[SliceResult]:
+        detected.append(path)
+        return [_r("et")]
+
+    assert run_pass(cfg, detector=detector, dry_run=True, now=lambda: now) == 0
+    assert detected == [incoming, manual]
+    assert incoming.exists() and manual.exists()
+    assert list(cfg.archive.iterdir()) == []
+
+
+def test_missing_path_fails_before_any_detection(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path)
+    cfg.archive.rmdir()
+    assert run_pass(cfg, detector=lambda _p: pytest.fail("detected"), dry_run=True) == 1
+
+
+def test_cli_parses_autopilot_once() -> None:
+    args = create_parser().parse_args(["autopilot", "--once", "--dry-run", "--config", "/x.toml"])
+    assert (args.command, args.once, args.dry_run, args.config) == ("autopilot", True, True, "/x.toml")

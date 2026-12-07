@@ -17,6 +17,7 @@ import logging
 import sys
 from logging.handlers import TimedRotatingFileHandler
 
+from backend.autopilot import DEFAULT_CONFIG_PATH, cmd_autopilot
 from backend.config import setup_logging
 from backend.cli.transcription_commands import cmd_process
 from backend.model_config import PRESET_ALIASES, PRESETS
@@ -143,6 +144,15 @@ def create_parser() -> argparse.ArgumentParser:
         help="Show detailed debug logs (default: show only important progress)",
     )
 
+    autopilot_parser = subparsers.add_parser(
+        "autopilot",
+        help="One pass: ingest inbox wavs, route each by language (scheduled by systemd)",
+    )
+    autopilot_parser.add_argument("--once", action="store_true", required=True, help="Run one pass, then exit")
+    autopilot_parser.add_argument("--config", default=str(DEFAULT_CONFIG_PATH), help="Autopilot TOML config")
+    autopilot_parser.add_argument("--dry-run", action="store_true", help="Log decisions; move nothing")
+    autopilot_parser.add_argument("-v", "--verbose", action="store_true", help="Show debug logs")
+
     return parser
 
 
@@ -161,6 +171,9 @@ def main() -> int:
 
     if args.command == "process":
         return cmd_process(args)
+    if args.command == "autopilot":
+        _configure_logging(args.verbose)
+        return cmd_autopilot(args)
     LOGGER.error("Unknown command: %s", args.command)
     return 1
 
