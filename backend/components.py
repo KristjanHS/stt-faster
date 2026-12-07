@@ -3,7 +3,7 @@
 import json
 import logging
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 from typing import Any, TYPE_CHECKING
 
@@ -236,9 +236,9 @@ def _iso_utc(value: Any) -> str | None:
         return None
     if isinstance(value, datetime):
         if value.tzinfo is None:
-            dt = value.replace(tzinfo=timezone.utc)
+            dt = value.replace(tzinfo=UTC)
         else:
-            dt = value.astimezone(timezone.utc)
+            dt = value.astimezone(UTC)
         return dt.isoformat().replace("+00:00", "Z")
     if isinstance(value, str):
         try:
@@ -246,9 +246,9 @@ def _iso_utc(value: Any) -> str | None:
         except ValueError:
             return value
         if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc)
+            dt = dt.replace(tzinfo=UTC)
         else:
-            dt = dt.astimezone(timezone.utc)
+            dt = dt.astimezone(UTC)
         return dt.isoformat().replace("+00:00", "Z")
     return str(value)
 
@@ -778,7 +778,7 @@ def _create_run_record(
         temperature_str = json.dumps(temperature) if isinstance(temperature, list) else str(temperature)
 
     return RunRecord(
-        recorded_at=datetime.now(timezone.utc),
+        recorded_at=datetime.now(UTC),
         input_folder=str(input_folder),
         preset=preset,
         language=language,
@@ -914,7 +914,7 @@ def _build_file_metric_record(
     if not entry.metrics:
         return FileMetricRecord(
             run_id=0,  # filled after append
-            recorded_at=datetime.now(timezone.utc),
+            recorded_at=datetime.now(UTC),
             audio_path=entry.file_path,
             preset=preset,
             status=entry.status,
@@ -930,7 +930,7 @@ def _build_file_metric_record(
     m = entry.metrics
     return FileMetricRecord(
         run_id=0,  # filled after append
-        recorded_at=datetime.now(timezone.utc),
+        recorded_at=datetime.now(UTC),
         audio_path=entry.file_path,
         preset=preset,
         status=entry.status,

@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import subprocess
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any
 
 import pytest
 
@@ -64,7 +64,7 @@ def test_inspect_audio_parses_ffprobe(tmp_path: Path) -> None:
     fake_audio = tmp_path / "sample.wav"
     fake_audio.write_bytes(b"data")
 
-    payload: Dict[str, Any] = {
+    payload: dict[str, Any] = {
         "streams": [
             {
                 "sample_rate": "44100",

@@ -17,7 +17,7 @@ import json
 import re
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any
 
 from backend.variants.registry import baseline_variant_num
 
@@ -32,12 +32,12 @@ def format_time(seconds: float | None) -> str:
 
 
 def find_segments_in_range(
-    segments: List[Dict[str, Any]],
+    segments: list[dict[str, Any]],
     start_s: float,
     end_s: float,
     min_overlap_s: float = 3.0,
     min_overlap_ratio: float = 0.2,
-) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], float]:
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], float]:
     """Find segments that meaningfully overlap with the given time range.
 
     Returns:
@@ -47,8 +47,8 @@ def find_segments_in_range(
         - total_coverage_s: Total seconds of coverage by overlapping segments
     """
     range_duration: float = end_s - start_s
-    overlapping: List[Dict[str, Any]] = []
-    contained: List[Dict[str, Any]] = []
+    overlapping: list[dict[str, Any]] = []
+    contained: list[dict[str, Any]] = []
     total_coverage: float = 0.0
 
     for seg in segments:
@@ -74,7 +74,7 @@ def find_segments_in_range(
     return overlapping, contained, total_coverage
 
 
-def extract_text_in_range(segment: Dict[str, Any], start_s: float, end_s: float) -> str:
+def extract_text_in_range(segment: dict[str, Any], start_s: float, end_s: float) -> str:
     """Extract text from segment using word timestamps for accurate slicing.
 
     If word timestamps are available, returns only words that fall within the range.
@@ -88,13 +88,13 @@ def extract_text_in_range(segment: Dict[str, Any], start_s: float, end_s: float)
     Returns:
         Text string containing only words within the time range
     """
-    words: List[Dict[str, Any]] | None = segment.get("words")
+    words: list[dict[str, Any]] | None = segment.get("words")
     if not words:
         # Fallback to full segment text if no word timestamps
         return segment.get("text", "").strip()
 
     # Extract words that fall within the range
-    words_in_range: List[str] = []
+    words_in_range: list[str] = []
     for word in words:
         word_start: float | None = word.get("start")
         word_end: float | None = word.get("end")
@@ -110,16 +110,16 @@ def extract_text_in_range(segment: Dict[str, Any], start_s: float, end_s: float)
     return ""
 
 
-def get_top_no_speech_segments(segments: List[Dict[str, Any]], top_n: int = 5) -> List[Dict[str, Any]]:
+def get_top_no_speech_segments(segments: list[dict[str, Any]], top_n: int = 5) -> list[dict[str, Any]]:
     """Get top N segments by no_speech_prob."""
-    segments_with_prob: List[Dict[str, Any]] = [seg for seg in segments if seg.get("no_speech_prob") is not None]
-    sorted_segments: List[Dict[str, Any]] = sorted(
+    segments_with_prob: list[dict[str, Any]] = [seg for seg in segments if seg.get("no_speech_prob") is not None]
+    sorted_segments: list[dict[str, Any]] = sorted(
         segments_with_prob, key=lambda s: s.get("no_speech_prob", 0.0), reverse=True
     )
     return sorted_segments[:top_n]
 
 
-def calculate_transcript_stats(segments: List[Dict[str, Any]]) -> Dict[str, Any]:
+def calculate_transcript_stats(segments: list[dict[str, Any]]) -> dict[str, Any]:
     """Calculate transcript statistics."""
     if not segments:
         return {

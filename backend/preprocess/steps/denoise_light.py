@@ -4,7 +4,8 @@ from __future__ import annotations
 import re
 import time
 from pathlib import Path
-from typing import Any, Callable, cast
+from typing import Any, cast
+from collections.abc import Callable
 
 import noisereduce as nr  # type: ignore[import-untyped]
 import numpy as np

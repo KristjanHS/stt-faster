@@ -9,7 +9,8 @@ labels by chronological appearance so SPEAKER_00 is always the first speaker.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any
+from collections.abc import Callable
 
 
 @dataclass(frozen=True)

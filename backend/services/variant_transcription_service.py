@@ -1,7 +1,8 @@
 """Variant-aware transcription service implementation."""
 
 import logging
-from typing import Any, Callable
+from typing import Any
+from collections.abc import Callable
 
 from backend.preprocess.config import PreprocessConfig
 from backend.services.interfaces import TranscriptionRequest, TranscriptionResult, TranscriptionService

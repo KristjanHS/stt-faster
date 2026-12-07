@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any
 
 from backend.preprocess.config import PreprocessConfig, TranscriptionConfig
 from backend.variants.variant import Variant
@@ -68,7 +68,7 @@ class RunConfig:
     transcription: TranscriptionConfig = field(default_factory=TranscriptionConfig)
 
     # Variant override support
-    variant_overrides: Dict[str, Any] = field(default_factory=lambda: {})  # type: ignore[assignment]
+    variant_overrides: dict[str, Any] = field(default_factory=lambda: {})  # type: ignore[assignment]
 
     def validate(self) -> None:
         """Validate configuration consistency across all components."""

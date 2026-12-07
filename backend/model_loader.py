@@ -7,7 +7,8 @@ GPU->CPU fallback and environment-based device configuration.
 import logging
 import os
 import time
-from typing import Callable, Literal, Optional, cast
+from typing import Literal, Optional, cast
+from collections.abc import Callable
 
 from faster_whisper import WhisperModel
 

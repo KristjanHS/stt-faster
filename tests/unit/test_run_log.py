@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 
 import pytest
@@ -118,7 +118,7 @@ class TestMalformedTolerance:
 
 class TestRoundTrip:
     def test_nested_record_round_trips_via_get(self, log: JsonlRunLog) -> None:
-        recorded_at = datetime(2026, 5, 20, 12, 34, 56, tzinfo=timezone.utc)
+        recorded_at = datetime(2026, 5, 20, 12, 34, 56, tzinfo=UTC)
         source_path = Path("/tmp/audio.mp3")
         # Per D-4: caller is responsible for converting non-JSON-native types
         # to strings BEFORE calling append.

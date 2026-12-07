@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass, field
-from typing import Any, Final, Mapping, cast
+from typing import Any, Final, cast
+from collections.abc import Mapping
 
 # Preset configurations for loudnorm
 _LOUDNORM_PRESETS: Final[dict[str, dict[str, float]]] = {

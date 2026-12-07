@@ -6,7 +6,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Callable, List
+from collections.abc import Callable
 
 from backend.preprocess.config import PreprocessConfig
 from backend.preprocess.errors import PreprocessError, StepExecutionError
@@ -103,7 +103,7 @@ def preprocess_audio(
     # Extract original filename (without extension) for stage output naming
     original_filename = source.stem
 
-    step_metrics: List[StepMetrics] = []
+    step_metrics: list[StepMetrics] = []
     overall_start = time.time()
     try:
         metrics = _run_pipeline(
@@ -155,7 +155,7 @@ def _run_pipeline(
     source: Path,
     destination: Path,
     cfg: PreprocessConfig,
-    step_metrics: List[StepMetrics],
+    step_metrics: list[StepMetrics],
     *,
     resolved_channels: int,
     ffmpeg_fn: Callable[..., StepMetrics],

@@ -19,7 +19,8 @@ import subprocess  # nosec B404 - sox invocation with fixed arguments
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Union
+from typing import Any, Union
+from collections.abc import Callable
 
 import ffmpeg  # type: ignore[import-untyped]
 

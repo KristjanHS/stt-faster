@@ -33,7 +33,8 @@ import time
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, Dict, cast
+from typing import TYPE_CHECKING, Any, cast
+from collections.abc import Callable
 
 from faster_whisper import WhisperModel
 from faster_whisper.tokenizer import _LANGUAGE_CODES  # pyright: ignore[reportPrivateUsage, reportMissingTypeStubs]
@@ -315,8 +316,8 @@ def _round_floats(value: Any, places: int = FLOAT_PRECISION) -> Any:
     return value
 
 
-def segment_to_payload(segment: "Segment") -> Dict[str, Any]:
-    data: Dict[str, Any] = {
+def segment_to_payload(segment: "Segment") -> dict[str, Any]:
+    data: dict[str, Any] = {
         "id": getattr(segment, "id", None),
         "start": getattr(segment, "start", None),
         "end": getattr(segment, "end", None),
@@ -339,9 +340,9 @@ def segment_to_payload(segment: "Segment") -> Dict[str, Any]:
     # Include word timestamps if available
     words = getattr(segment, "words", None)
     if words is not None:
-        word_list: list[Dict[str, Any]] = []
+        word_list: list[dict[str, Any]] = []
         for word in words:
-            word_data: Dict[str, Any] = {
+            word_data: dict[str, Any] = {
                 "word": getattr(word, "word", ""),
                 "start": getattr(word, "start", None),
                 "end": getattr(word, "end", None),
@@ -521,7 +522,7 @@ def _collect_segments(
     total_audio_duration: float | None,
     transcribe_start: float,
     reporter: ProgressReporter = REPORTER,
-) -> tuple[list[Dict[str, Any]], int, list[Dict[str, Any]]]:
+) -> tuple[list[dict[str, Any]], int, list[dict[str, Any]]]:
     """Drain the faster-whisper segment iterator into a payload list + skip stats.
 
     Returns ``(segment_payloads, no_speech_skips, no_speech_skip_windows)``.
@@ -532,9 +533,9 @@ def _collect_segments(
     :func:`maybe_log_progress`). These segments are output segments that happen
     to match the skip heuristic — truly skipped windows produce no segment at all.
     """
-    segment_payloads: list[Dict[str, Any]] = []
+    segment_payloads: list[dict[str, Any]] = []
     no_speech_skips = 0
-    no_speech_skip_windows: list[Dict[str, Any]] = []
+    no_speech_skip_windows: list[dict[str, Any]] = []
     audio_processed = 0.0
     last_progress_log = transcribe_start
 
@@ -596,9 +597,9 @@ def _build_metrics_payload(
     preprocess_result: PreprocessResult,
     preprocess_config: PreprocessConfig,
     transcription_config: TranscriptionConfig,
-    segment_payloads: list[Dict[str, Any]],
+    segment_payloads: list[dict[str, Any]],
     no_speech_skips: int,
-    no_speech_skip_windows: list[Dict[str, Any]],
+    no_speech_skip_windows: list[dict[str, Any]],
 ) -> TranscriptionMetrics:
     """Assemble the canonical :class:`TranscriptionMetrics` snapshot for one run.
 
@@ -722,7 +723,7 @@ def transcribe(
     num_speakers: int = 2,
     diarize_runner: Any = None,
     reporter: ProgressReporter = REPORTER,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     LOGGER.info("Starting transcription of: %s", os.path.basename(path))
     preset_config = get_preset(preset)
     LOGGER.info(
@@ -863,7 +864,7 @@ def transcribe(
             else:
                 LOGGER.info("🗣️  Used language: %s", detected_lang)
 
-        payload: Dict[str, Any] = {
+        payload: dict[str, Any] = {
             "audio": os.path.basename(path),
             "language": detected_lang,
             "language_probability": lang_prob,
@@ -907,7 +908,7 @@ def transcribe(
             metrics_collector(metrics_payload)
 
         # Add metrics to payload JSON for report generation
-        metrics_dict: Dict[str, Any] = {
+        metrics_dict: dict[str, Any] = {
             "segment_count": metrics_payload.segment_count,
             "no_speech_skips_count": metrics_payload.no_speech_skips_count,
         }
@@ -930,7 +931,7 @@ def transcribe_to_json(
     diarize: bool = False,
     num_speakers: int = 2,
     diarize_runner: Any = None,
-    transcribe_fn: Callable[..., Dict[str, Any]] = transcribe,
+    transcribe_fn: Callable[..., dict[str, Any]] = transcribe,
     json_dumper: Callable[..., None] = json.dump,
     opener: Callable[..., Any] = open,
 ) -> None:
@@ -955,7 +956,7 @@ def transcribe_to_text(
     diarize: bool = False,
     num_speakers: int = 2,
     diarize_runner: Any = None,
-    transcribe_fn: Callable[..., Dict[str, Any]] = transcribe,
+    transcribe_fn: Callable[..., dict[str, Any]] = transcribe,
     opener: Callable[..., Any] = open,
 ) -> None:
     """Transcribe audio and save as plain text.
@@ -995,7 +996,7 @@ def transcribe_and_save(
     diarize: bool = False,
     num_speakers: int = 2,
     diarize_runner: Any = None,
-    transcribe_fn: Callable[..., Dict[str, Any]] = transcribe,
+    transcribe_fn: Callable[..., dict[str, Any]] = transcribe,
     json_dumper: Callable[..., None] = json.dump,
     opener: Callable[..., Any] = open,
 ) -> None:
@@ -1017,7 +1018,7 @@ def transcribe_and_save(
     Raises:
         ValueError: If output_format is not "txt", "json", or "both"
     """
-    diarize_kwargs: Dict[str, Any] = {
+    diarize_kwargs: dict[str, Any] = {
         "diarize": diarize,
         "num_speakers": num_speakers,
         "diarize_runner": diarize_runner,

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Tuple
 
 import pytest
 
@@ -12,7 +11,7 @@ from backend.preprocess.errors import PreprocessError
 def test_preprocess_pipeline_runs_full_path(
     tmp_path: Path,
     real_audio_sample: Path,
-    ffmpeg_tooling: Tuple[str, str],
+    ffmpeg_tooling: tuple[str, str],
 ) -> None:
     ffmpeg_path, ffprobe_path = ffmpeg_tooling
     assert ffmpeg_path and ffprobe_path

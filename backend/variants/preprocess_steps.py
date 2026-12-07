@@ -8,7 +8,8 @@ import shutil
 import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any, Callable
+from typing import Any
+from collections.abc import Callable
 
 from rich import get_console
 

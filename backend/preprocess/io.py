@@ -4,7 +4,8 @@ import json
 import subprocess  # nosec B404 - using fixed ffprobe command
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Dict
+from typing import Any
+from collections.abc import Callable
 
 from backend.preprocess.errors import PreprocessError
 
@@ -47,9 +48,9 @@ def inspect_audio(path: Path, *, run_command: Callable[..., str] | None = None) 
         raise PreprocessError(f"ffprobe failed: {message}") from exc
 
     try:
-        payload: Dict[str, Any] = json.loads(output)
-        streams: list[Dict[str, Any]] = payload.get("streams") or []
-        stream: Dict[str, Any] = streams[0] if streams else {}
+        payload: dict[str, Any] = json.loads(output)
+        streams: list[dict[str, Any]] = payload.get("streams") or []
+        stream: dict[str, Any] = streams[0] if streams else {}
     except (json.JSONDecodeError, IndexError) as exc:
         raise PreprocessError("ffprobe returned invalid metadata") from exc
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from typing import Any, BinaryIO, Iterable
+from typing import Any, BinaryIO
+from collections.abc import Iterable
 
 class Segment:
     start: float | None
