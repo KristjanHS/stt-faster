@@ -5,7 +5,7 @@ handler functions via `STEP_HANDLERS`. Some step types take a typed
 `*StepConfig` dataclass (their fields are real parameters); the rest accept
 `None` because all parameters come from the global `PreprocessConfig`.
 
-`StepRegistry.create_step(step_type, config)` returns a `Step` ready to call
+`create_step(step_type, config)` returns a `Step` ready to call
 `.execute(...)`. The smoke test (`tests/integration/test_every_step_smoke.py`)
 and `backend/variants/preprocess_runner._execute_step_with_registry` are the
 two callers.
@@ -546,12 +546,12 @@ STEP_HANDLERS: dict[str, HandlerFn] = {
 }
 
 
-# === Step + Registry =========================================================
+# === Step + factory ==========================================================
 
 
 @dataclass(frozen=True, slots=True)
 class Step:
-    """Bound step ready to execute. Created via `StepRegistry.create_step`."""
+    """Bound step ready to execute. Created via `create_step`."""
 
     step_type: str
     config: StepConfig | None = None
@@ -569,15 +569,11 @@ class Step:
         return handler(self.config, input_path, output_path, global_config, step_index)
 
 
-class StepRegistry:
-    """Lookup surface over `STEP_HANDLERS`. Kept as a class for caller compat."""
+def registered_step_types() -> list[str]:
+    return list(STEP_HANDLERS.keys())
 
-    @classmethod
-    def get_registered_types(cls) -> list[str]:
-        return list(STEP_HANDLERS.keys())
 
-    @classmethod
-    def create_step(cls, step_type: str, config: StepConfig | None = None) -> Step:
-        if step_type not in STEP_HANDLERS:
-            raise ValueError(f"Unknown step type: {step_type}")
-        return Step(step_type=step_type, config=config)
+def create_step(step_type: str, config: StepConfig | None = None) -> Step:
+    if step_type not in STEP_HANDLERS:
+        raise ValueError(f"Unknown step type: {step_type}")
+    return Step(step_type=step_type, config=config)

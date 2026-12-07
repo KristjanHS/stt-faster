@@ -16,7 +16,7 @@ from backend.preprocess.config import PreprocessConfig
 from backend.preprocess.io import inspect_audio
 from backend.preprocess.metrics import PreprocessMetrics, StepMetrics
 from backend.preprocess.orchestrator import PreprocessResult
-from backend.variants.steps import StepRegistry
+from backend.variants.steps import create_step
 
 LOGGER = logging.getLogger(__name__)
 console = get_console()  # shared with the progress bar's Live; a separate Console bypasses it
@@ -59,7 +59,7 @@ def _execute_step_with_registry(
     )
 
     # Create step instance and execute
-    step_instance = StepRegistry.create_step(step.step_type, step.config)
+    step_instance = create_step(step.step_type, step.config)
     metrics = step_instance.execute(
         input_path=current_path,
         output_path=output_path,

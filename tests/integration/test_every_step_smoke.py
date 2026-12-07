@@ -6,7 +6,7 @@ the per-step `Step` glue collapse to module-level functions + a dispatch
 table). The refactor must preserve property-identical output for every step
 type — this test is the gate.
 
-The test enumerates `StepRegistry.get_registered_types()` and for each:
+The test enumerates `registered_step_types()` and for each:
   1. constructs the step (registry-default config),
   2. executes against a transcoded copy of `tests/test_short.mp3`,
   3. asserts non-empty output,
@@ -43,7 +43,7 @@ from pathlib import Path
 import pytest
 
 from backend.preprocess.config import PreprocessConfig
-from backend.variants.steps import StepRegistry
+from backend.variants.steps import create_step, registered_step_types
 
 _TESTS_DIR = Path(__file__).resolve().parent.parent
 _SNAPSHOT_PATH = Path(__file__).resolve().parent / "fixtures" / "step_smoke_snapshots.json"
@@ -106,7 +106,7 @@ def _input_wav(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return wav_path
 
 
-@pytest.mark.parametrize("step_type", StepRegistry.get_registered_types())
+@pytest.mark.parametrize("step_type", registered_step_types())
 def test_step_executes_and_matches_snapshot(
     step_type: str,
     _input_wav: Path,
@@ -116,7 +116,7 @@ def test_step_executes_and_matches_snapshot(
         pytest.fail("UPDATE_SNAPSHOTS=1 races under pytest-xdist; rerun with -p no:xdist")
 
     preprocess_config = PreprocessConfig(target_sample_rate=16_000, target_channels=1)
-    step = StepRegistry.create_step(step_type, None)
+    step = create_step(step_type, None)
     output = tmp_path / f"{step_type}.wav"
 
     step.execute(

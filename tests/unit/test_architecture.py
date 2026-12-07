@@ -180,3 +180,26 @@ def test_scripts_are_thin_wrappers():
             assert len(lines) < 300, (
                 f"{script_file.name} has {len(lines)} lines. Consider moving business logic to backend/."
             )
+
+
+def _static_only_classes(package_dir: Path) -> list[str]:
+    """Classes whose body holds only class/static methods, class attributes and a docstring."""
+    found: list[str] = []
+    for path in sorted(package_dir.rglob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not isinstance(node, ast.ClassDef) or node.bases or node.decorator_list:
+                continue
+            methods = [m for m in node.body if isinstance(m, ast.FunctionDef | ast.AsyncFunctionDef)]
+            static = all(
+                any(isinstance(d, ast.Name) and d.id in {"classmethod", "staticmethod"} for d in m.decorator_list)
+                for m in methods
+            )
+            if methods and static:
+                found.append(f"{path.relative_to(package_dir.parent)}:{node.lineno} {node.name}")
+    return found
+
+
+def test_backend_has_no_static_only_namespace_classes():
+    """A class of only class/static methods is a module in disguise: use module-level functions."""
+    found = _static_only_classes(_REPO_ROOT / "backend")
+    assert [f for f in found if not f.endswith(" ServiceFactory")] == []
