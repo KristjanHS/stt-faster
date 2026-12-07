@@ -21,11 +21,11 @@ from backend.transcribe import (
     FLOAT_PRECISION,
     TranscriptionMetrics,
     candidate_languages,
-    maybe_log_progress,
+    collect_segments,
     pick_model,
     resolve_language,
+    preprocess_metric_fields,
     restrict_languages,
-    segment_to_payload,
 )
 from backend.variants.preprocess_runner import create_preprocess_runner
 from backend.variants.variant import Variant
@@ -344,81 +344,6 @@ def _transcribe_with_config(
     )
 
 
-def _collect_executor_segments(
-    segments: Any,
-    *,
-    transcribe_start: float,
-    total_audio_duration: float | None,
-    no_speech_threshold: float | None,
-    logprob_threshold: float | None,
-    reporter: ProgressReporter = REPORTER,
-) -> tuple[list[dict[str, Any]], int, list[dict[str, Any]]]:
-    """Drain the faster-whisper segment iterator for the baseline/minimal paths.
-
-    Mirrors :func:`backend.transcribe._collect_segments` but accepts optional
-    thresholds. When either threshold is ``None`` (baseline / minimal w/o explicit
-    thresholds), per-segment heuristic matching is skipped — the returned skip
-    counters are ``(0, [])`` so callers can record them as "unknown" in metrics.
-
-    Returns ``(segment_payloads, skip_count, skip_windows)``.
-    """
-    segment_payloads: list[dict[str, Any]] = []
-    skip_count = 0
-    skip_windows: list[dict[str, Any]] = []
-    audio_processed = 0.0
-    last_progress_log = transcribe_start
-    can_track = no_speech_threshold is not None and logprob_threshold is not None
-
-    for segment in segments:
-        segment_payloads.append(segment_to_payload(segment))
-
-        if can_track:
-            no_speech_prob = getattr(segment, "no_speech_prob", None)
-            avg_logprob = getattr(segment, "avg_logprob", None)
-            seg_start = getattr(segment, "start", None)
-            seg_end = getattr(segment, "end", None)
-
-            if no_speech_prob is not None and avg_logprob is not None:
-                no_speech_val = float(no_speech_prob)
-                avg_logprob_val = float(avg_logprob)
-                # `can_track` already implies both thresholds are not None; the
-                # explicit checks below make the narrowing visible to pyright.
-                if (
-                    no_speech_threshold is not None
-                    and logprob_threshold is not None
-                    and no_speech_val > no_speech_threshold
-                    and avg_logprob_val <= logprob_threshold
-                ):
-                    skip_count += 1
-                    skip_window = {
-                        "start": float(seg_start) if seg_start is not None else None,
-                        "end": float(seg_end) if seg_end is not None else None,
-                        "no_speech_prob": no_speech_val,
-                        "avg_logprob": avg_logprob_val,
-                    }
-                    skip_window = {k: v for k, v in skip_window.items() if v is not None}
-                    if skip_window:
-                        skip_windows.append(skip_window)
-
-        end_time = getattr(segment, "end", None)
-        if end_time is not None:
-            audio_processed = max(audio_processed, float(end_time))
-
-        if not reporter.draws_bar:  # the terminal bar stands in for the ⌛ lines
-            last_progress_log = maybe_log_progress(
-                processed_seconds=audio_processed,
-                total_seconds=total_audio_duration,
-                start_time=transcribe_start,
-                last_log_time=last_progress_log,
-            )
-        reporter.advance("transcribe", audio_processed, total_audio_duration)
-
-    # The loop's last advance usually falls inside the throttle window; land the file at its end.
-    reporter.advance("transcribe", total_audio_duration or audio_processed, total_audio_duration, force=True)
-
-    return segment_payloads, skip_count, skip_windows
-
-
 def _build_executor_metrics(
     *,
     path: str,
@@ -449,14 +374,6 @@ def _build_executor_metrics(
     path always passes every field).
     """
     preset_config = get_preset(preset)
-    preprocess_steps = [
-        {"name": step.name, "backend": step.backend, "duration": step.duration}
-        for step in preprocess_result.metrics.steps
-    ]
-
-    loudnorm_step = next((s for s in preprocess_result.metrics.steps if s.name == "loudnorm"), None)
-    denoise_step = next((s for s in preprocess_result.metrics.steps if s.name == "denoise_light"), None)
-
     vad_params = transcribe_kwargs.get("vad_parameters")
     vad_params_dict: dict[str, Any] = vad_params if isinstance(vad_params, dict) else {}  # type: ignore[reportUnknownVariableType]
 
@@ -473,37 +390,8 @@ def _build_executor_metrics(
         audio_duration=audio_duration,
         total_processing_time=overall_time,
         transcribe_duration=transcribe_time,
-        preprocess_duration=preprocess_result.metrics.total_duration,
         speed_ratio=speed_ratio,
-        # Preprocessing configuration
-        preprocess_enabled=preprocess_config.enabled,
-        preprocess_profile=preprocess_result.profile,
-        target_sample_rate=preprocess_config.target_sample_rate,
-        target_channels=preprocess_config.target_channels,
-        preprocess_snr_before=preprocess_result.metrics.snr_before,
-        preprocess_snr_after=preprocess_result.metrics.snr_after,
-        preprocess_steps=preprocess_steps,
-        rnnoise_model=preprocess_config.rnnoise_model,
-        rnnoise_mix=preprocess_config.rnnoise_mix,
-        # Audio inspection (from input_info)
-        input_channels=preprocess_result.input_info.channels if preprocess_result.input_info else None,
-        input_sample_rate=preprocess_result.input_info.sample_rate if preprocess_result.input_info else None,
-        input_format=preprocess_result.input_info.sample_format if preprocess_result.input_info else None,
-        # Downmix/resample parameters
-        volume_adjustment_db=-6.0,  # Hardcoded in downmix_and_resample
-        resampler="soxr",  # Hardcoded in downmix_and_resample
-        sample_format="s16",  # Hardcoded in downmix_and_resample (16-bit signed)
-        # Loudness normalization parameters
-        loudnorm_preset=preprocess_config.loudnorm_preset,
-        loudnorm_target_i=preprocess_config.loudnorm_target_i(),
-        loudnorm_target_tp=preprocess_config.loudnorm_target_tp(),
-        loudnorm_target_lra=preprocess_config.loudnorm_target_lra(),
-        loudnorm_backend=loudnorm_step.backend if loudnorm_step else None,
-        # Denoise parameters
-        denoise_method="spectral_gate" if denoise_step else None,  # Hardcoded in denoise_light
-        denoise_library="noisereduce" if denoise_step else None,  # Hardcoded in denoise_light
-        # SNR estimation
-        snr_estimation_method="estimate_snr_db",  # Hardcoded method
+        **preprocess_metric_fields(preprocess_result, preprocess_config),
         # Transcription parameters
         # Only use values from transcribe_kwargs (what was actually passed to model.transcribe).
         # If a parameter is not in transcribe_kwargs, faster-whisper used its own internal
@@ -641,7 +529,7 @@ def _run_transcription(
         else None
     )
 
-    segment_payloads, skip_count, skip_windows = _collect_executor_segments(
+    segment_payloads, skip_count, skip_windows = collect_segments(
         segments,
         transcribe_start=transcribe_start,
         total_audio_duration=total_audio_duration,

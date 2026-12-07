@@ -24,8 +24,7 @@ from backend.progress import (
     format_progress,
     parse_progress,
 )
-from backend.transcribe import _collect_segments  # pyright: ignore[reportPrivateUsage]
-from backend.variants.executor import _collect_executor_segments  # pyright: ignore[reportPrivateUsage]
+from backend.transcribe import collect_segments
 
 
 class FakeClock:
@@ -90,8 +89,8 @@ def test_parse_progress_ignores_other_and_malformed_lines(line: str) -> None:
     assert parse_progress(line) is None
 
 
-def _via_transcribe(segments: list[Any], reporter: ProgressReporter) -> object:
-    return _collect_segments(
+def _with_thresholds(segments: list[Any], reporter: ProgressReporter) -> object:
+    return collect_segments(
         segments,
         no_speech_threshold=0.6,
         logprob_threshold=-1.0,
@@ -101,8 +100,8 @@ def _via_transcribe(segments: list[Any], reporter: ProgressReporter) -> object:
     )
 
 
-def _via_executor(segments: list[Any], reporter: ProgressReporter) -> object:
-    return _collect_executor_segments(
+def _without_thresholds(segments: list[Any], reporter: ProgressReporter) -> object:
+    return collect_segments(
         segments,
         transcribe_start=0.0,
         total_audio_duration=100.0,
@@ -112,7 +111,7 @@ def _via_executor(segments: list[Any], reporter: ProgressReporter) -> object:
     )
 
 
-@pytest.mark.parametrize("collect", [_via_transcribe, _via_executor])
+@pytest.mark.parametrize("collect", [_with_thresholds, _without_thresholds])
 def test_segment_loops_report_audio_seconds_and_land_the_file_at_its_end(
     collect: Callable[[list[Any], ProgressReporter], object],
 ) -> None:
@@ -168,7 +167,7 @@ def test_rich_bar_keeps_one_task_per_stage_and_pulses_on_a_bare_one(request: pyt
     assert (bar.progress.tasks, bar.progress.live.is_started) == ([], False)
 
 
-@pytest.mark.parametrize("collect", [_via_transcribe, _via_executor])
+@pytest.mark.parametrize("collect", [_with_thresholds, _without_thresholds])
 @pytest.mark.parametrize("with_bar", [False, True])
 def test_terminal_bar_replaces_the_hourglass_log_lines(
     collect: Callable[[list[Any], ProgressReporter], object], with_bar: bool, caplog: pytest.LogCaptureFixture
