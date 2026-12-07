@@ -16,6 +16,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from backend.preprocess.errors import StepExecutionError
 from backend.variants.preprocess_steps import (
     aresampl_loudnorm_fixed,
     aresampl_loudnorm_fixed2,
@@ -60,102 +61,114 @@ def _loader(module: MagicMock) -> Callable[[], Any]:
     return lambda: module
 
 
-class TestLoudnormOnly:
-    """Tests for loudnorm_only step."""
+_HP = ("highpass", {"f": "80"})
+_LP = ("lowpass", {"f": "8000"})
+_LOUDNORM_FIXED = ("loudnorm", {"i": "-24.0", "tp": "-2.0", "lra": "15.0"})
 
-    def test_loudnorm_only_calls_ffmpeg_correctly(self, tmp_path: Path, mock_ffmpeg: MagicMock) -> None:
-        """Test that loudnorm_only constructs correct ffmpeg pipeline."""
-        input_file = tmp_path / "in.wav"
-        output_file = tmp_path / "out.wav"
-        input_file.write_bytes(b"\x00\x01")
+# (step, extra kwargs, expected ffmpeg filter chain in order, expected metric name)
+SINGLE_PASS_STEPS: list[tuple[Callable[..., Any], dict[str, Any], list[tuple[str, dict[str, Any]]], str]] = [
+    (loudnorm_only, {}, [("loudnorm", {"I": -24, "TP": -2, "LRA": 15})], "loudnorm_only_default"),
+    (
+        volume_with_limiter,
+        {"volume_db": 3.0},
+        [("volume", {"volume": "3.0dB"}), ("alimiter", {})],
+        "volume_with_limiter_3.0dB",
+    ),
+    (
+        loudnorm_with_highpass,
+        {},
+        [_HP, ("loudnorm", {"I": -24, "TP": -2, "LRA": 15})],
+        "loudnorm_with_highpass_default",
+    ),
+    (dynaudnorm_only, {}, [("dynaudnorm", {})], "dynaudnorm_only"),
+    (highlow_aform_loudnorm, {}, [_HP, _LP, ("loudnorm", {})], "highlow_aform_loudnorm"),
+    (highlow_nosampl_loudnorm, {}, [_HP, _LP, ("loudnorm", {"dual_mono": "true"})], "highlow_nosampl_loudnorm"),
+    (
+        aresampl_loudnorm_fixed,
+        dict(target_i=-24.0, target_tp=-2.0, target_lra=15.0),
+        [("aresample", {"osr": 16000}), _LOUDNORM_FIXED],
+        "aresampl_loudnorm_fixed_-24.0dB_-2.0dB_15.0dB",
+    ),
+    (
+        aresampl_loudnorm_fixed2,
+        dict(target_i=-24.0, target_tp=-2.0, target_lra=15.0),
+        [("aresample", {"osr": 16000, "precision": "24"}), _LOUDNORM_FIXED],
+        "aresampl_loudnorm_fixed2_-24.0dB_-2.0dB_15.0dB",
+    ),
+    (loudnorm_2pass_linear, {}, [("loudnorm", {"linear": "true", "dual_mono": "true"})], "loudnorm_2pass_linear"),
+    (limiter_only, {}, [("alimiter", {})], "limiter_only"),
+    (sox_peak_normalize, {"target_db": -3.0}, [("volume", {"volume": "-3.0dB"})], "sox_peak_normalize_-3.0dB"),
+    (
+        compressor_with_limiter,
+        {},
+        [
+            (
+                "compand",
+                {
+                    "attacks": "0.3,1",
+                    "decays": "0.8,0.3",
+                    "points": "-70/-60|-30/-15|0/-3",
+                    "gain": "-3",
+                    "volume": "-3",
+                },
+            ),
+            ("alimiter", {}),
+        ],
+        "compressor_with_limiter",
+    ),
+    (dynaudnorm_conservative, {}, [("dynaudnorm", {"f": "150", "g": "15", "p": "0.95"})], "dynaudnorm_conservative"),
+]
+_IDS = [step.__name__ for step, *_ in SINGLE_PASS_STEPS]
 
-        metrics = loudnorm_only(
-            input_path=input_file,
-            output_path=output_file,
+
+@pytest.mark.parametrize(("step", "extra", "expected_chain", "metric_name"), SINGLE_PASS_STEPS, ids=_IDS)
+def test_single_pass_step_builds_filter_chain(
+    step: Callable[..., Any],
+    extra: dict[str, Any],
+    expected_chain: list[tuple[str, dict[str, Any]]],
+    metric_name: str,
+    tmp_path: Path,
+    mock_ffmpeg: MagicMock,
+) -> None:
+    """Each single-pass step applies its filters in order, writes mono 16 kHz PCM, and names its metric."""
+    input_file = tmp_path / "in.wav"
+
+    metrics = step(
+        input_path=input_file,
+        output_path=tmp_path / "out.wav",
+        target_sample_rate=16000,
+        target_channels=1,
+        ffmpeg_loader=_loader(mock_ffmpeg),
+        **extra,
+    )
+
+    mock_ffmpeg.input.assert_called_once_with(str(input_file))
+    assert [(c.args[1], c.kwargs) for c in mock_ffmpeg.filter.call_args_list] == expected_chain
+    output_kwargs = mock_ffmpeg.output.call_args.kwargs
+    assert (output_kwargs["ac"], output_kwargs["ar"], output_kwargs["acodec"]) == (1, 16000, "pcm_s16le")
+    assert (metrics.name, metrics.backend) == (metric_name, "ffmpeg")
+    assert metrics.duration >= 0
+
+
+@pytest.mark.parametrize(("step", "extra"), [(step, extra) for step, extra, *_ in SINGLE_PASS_STEPS], ids=_IDS)
+def test_single_pass_step_wraps_ffmpeg_error(
+    step: Callable[..., Any], extra: dict[str, Any], tmp_path: Path, mock_ffmpeg: MagicMock
+) -> None:
+    """An ffmpeg.Error surfaces as StepExecutionError tagged with the step name and ffmpeg's stderr."""
+    mock_ffmpeg.Error = MockFFmpegError
+    mock_ffmpeg.run.side_effect = MockFFmpegError("ffmpeg", b"", b"Error: Option not found")
+
+    with pytest.raises(StepExecutionError) as excinfo:
+        step(
+            input_path=tmp_path / "in.wav",
+            output_path=tmp_path / "out.wav",
             target_sample_rate=16000,
             target_channels=1,
-            loudnorm_preset="default",
             ffmpeg_loader=_loader(mock_ffmpeg),
+            **extra,
         )
 
-        # Verify ffmpeg.input was called
-        mock_ffmpeg.input.assert_called_once_with(str(input_file))
-
-        # Verify loudnorm filter was called with default preset params
-        mock_ffmpeg.filter.assert_called_once()
-        filter_call = mock_ffmpeg.filter.call_args
-        assert filter_call[0][1] == "loudnorm"  # filter name
-        # loudnorm params use uppercase keys (I, TP, LRA) or lowercase (i, tp, lra) depending on implementation
-        filter_kwargs = filter_call[1]
-        assert "I" in filter_kwargs or "i" in filter_kwargs  # integrated loudness
-        assert "TP" in filter_kwargs or "tp" in filter_kwargs  # true peak
-        assert "LRA" in filter_kwargs or "lra" in filter_kwargs  # loudness range
-
-        # Verify output was called with correct parameters
-        mock_ffmpeg.output.assert_called_once()
-        output_call = mock_ffmpeg.output.call_args
-        assert output_call[1]["ac"] == 1
-        assert output_call[1]["ar"] == 16000
-        assert output_call[1]["acodec"] == "pcm_s16le"
-
-        # Verify metrics
-        assert metrics.name.startswith("loudnorm_only")
-        assert metrics.backend == "ffmpeg"
-        assert metrics.duration >= 0
-
-    def test_loudnorm_only_handles_ffmpeg_error(self, tmp_path: Path, mock_ffmpeg: MagicMock) -> None:
-        """Test that loudnorm_only handles ffmpeg errors correctly."""
-        from backend.preprocess.errors import StepExecutionError
-
-        input_file = tmp_path / "in.wav"
-        output_file = tmp_path / "out.wav"
-        input_file.write_bytes(b"\x00\x01")
-
-        mock_ffmpeg.Error = MockFFmpegError
-        mock_ffmpeg.run.side_effect = MockFFmpegError("ffmpeg", b"", b"Error: Option not found")
-
-        with pytest.raises(StepExecutionError) as excinfo:
-            loudnorm_only(
-                input_path=input_file,
-                output_path=output_file,
-                target_sample_rate=16000,
-                target_channels=1,
-                ffmpeg_loader=_loader(mock_ffmpeg),
-            )
-
-        assert "ffmpeg failed" in str(excinfo.value).lower()
-
-
-class TestVolumeWithLimiter:
-    """Tests for volume_with_limiter step."""
-
-    def test_volume_with_limiter_calls_ffmpeg_correctly(self, tmp_path: Path, mock_ffmpeg: MagicMock) -> None:
-        """Test that volume_with_limiter constructs correct ffmpeg pipeline."""
-        input_file = tmp_path / "in.wav"
-        output_file = tmp_path / "out.wav"
-        input_file.write_bytes(b"\x00\x01")
-
-        metrics = volume_with_limiter(
-            input_path=input_file,
-            output_path=output_file,
-            target_sample_rate=16000,
-            target_channels=1,
-            volume_db=3.0,
-            ffmpeg_loader=_loader(mock_ffmpeg),
-        )
-
-        # Verify volume filter was called
-        filter_calls = mock_ffmpeg.filter.call_args_list
-        volume_call = next((c for c in filter_calls if c[0][1] == "volume"), None)
-        assert volume_call is not None
-
-        # Verify limiter filter was called
-        limiter_call = next((c for c in filter_calls if c[0][1] == "alimiter"), None)
-        assert limiter_call is not None
-
-        # Verify metrics
-        assert metrics.name.startswith("volume_with_limiter")
-        assert metrics.backend == "ffmpeg"
+    assert str(excinfo.value) == f"{step.__name__} failed: ffmpeg failed: Error: Option not found"
 
 
 class TestPeakNormalize2Pass:
@@ -198,370 +211,4 @@ class TestPeakNormalize2Pass:
 
         # Verify metrics
         assert metrics.name.startswith("peak_normalize_2pass")
-        assert metrics.backend == "ffmpeg"
-
-
-class TestLoudnormWithHighpass:
-    """Tests for loudnorm_with_highpass step."""
-
-    def test_loudnorm_with_highpass_calls_ffmpeg_correctly(self, tmp_path: Path, mock_ffmpeg: MagicMock) -> None:
-        """Test that loudnorm_with_highpass constructs correct ffmpeg pipeline."""
-        input_file = tmp_path / "in.wav"
-        output_file = tmp_path / "out.wav"
-        input_file.write_bytes(b"\x00\x01")
-
-        metrics = loudnorm_with_highpass(
-            input_path=input_file,
-            output_path=output_file,
-            target_sample_rate=16000,
-            target_channels=1,
-            loudnorm_preset="default",
-            ffmpeg_loader=_loader(mock_ffmpeg),
-        )
-
-        # Verify highpass filter was called
-        filter_calls = mock_ffmpeg.filter.call_args_list
-        highpass_call = next((c for c in filter_calls if c[0][1] == "highpass"), None)
-        assert highpass_call is not None
-
-        # Verify loudnorm filter was called
-        loudnorm_call = next((c for c in filter_calls if c[0][1] == "loudnorm"), None)
-        assert loudnorm_call is not None
-
-        # Verify metrics
-        assert metrics.name.startswith("loudnorm_with_highpass")
-        assert metrics.backend == "ffmpeg"
-
-
-class TestDynaudnormOnly:
-    """Tests for dynaudnorm_only step."""
-
-    def test_dynaudnorm_only_calls_ffmpeg_correctly(self, tmp_path: Path, mock_ffmpeg: MagicMock) -> None:
-        """Test that dynaudnorm_only constructs correct ffmpeg pipeline."""
-        input_file = tmp_path / "in.wav"
-        output_file = tmp_path / "out.wav"
-        input_file.write_bytes(b"\x00\x01")
-
-        metrics = dynaudnorm_only(
-            input_path=input_file,
-            output_path=output_file,
-            target_sample_rate=16000,
-            target_channels=1,
-            ffmpeg_loader=_loader(mock_ffmpeg),
-        )
-
-        # Verify dynaudnorm filter was called
-        filter_call = mock_ffmpeg.filter.call_args
-        assert filter_call[0][1] == "dynaudnorm"
-
-        # Verify metrics
-        assert metrics.name == "dynaudnorm_only"
-        assert metrics.backend == "ffmpeg"
-
-
-class TestHighlowAformLoudnorm:
-    """Tests for highlow_aform_loudnorm step."""
-
-    def test_highlow_aform_loudnorm_calls_ffmpeg_correctly(self, tmp_path: Path, mock_ffmpeg: MagicMock) -> None:
-        """Test that highlow_aform_loudnorm constructs correct ffmpeg pipeline."""
-        input_file = tmp_path / "in.wav"
-        output_file = tmp_path / "out.wav"
-        input_file.write_bytes(b"\x00\x01")
-
-        metrics = highlow_aform_loudnorm(
-            input_path=input_file,
-            output_path=output_file,
-            target_sample_rate=16000,
-            target_channels=1,
-            ffmpeg_loader=_loader(mock_ffmpeg),
-        )
-
-        # Verify highpass filter was called
-        filter_calls = mock_ffmpeg.filter.call_args_list
-        highpass_call = next((c for c in filter_calls if c[0][1] == "highpass"), None)
-        assert highpass_call is not None
-
-        # Verify lowpass filter was called
-        lowpass_call = next((c for c in filter_calls if c[0][1] == "lowpass"), None)
-        assert lowpass_call is not None
-
-        # Verify loudnorm filter was called
-        loudnorm_call = next((c for c in filter_calls if c[0][1] == "loudnorm"), None)
-        assert loudnorm_call is not None
-
-        # Verify metrics
-        assert metrics.name == "highlow_aform_loudnorm"
-        assert metrics.backend == "ffmpeg"
-
-
-class TestHighlowNosamplLoudnorm:
-    """Tests for highlow_nosampl_loudnorm step."""
-
-    def test_highlow_nosampl_loudnorm_calls_ffmpeg_correctly(self, tmp_path: Path, mock_ffmpeg: MagicMock) -> None:
-        """Test that highlow_nosampl_loudnorm constructs correct ffmpeg pipeline."""
-        input_file = tmp_path / "in.wav"
-        output_file = tmp_path / "out.wav"
-        input_file.write_bytes(b"\x00\x01")
-
-        metrics = highlow_nosampl_loudnorm(
-            input_path=input_file,
-            output_path=output_file,
-            target_sample_rate=16000,
-            target_channels=1,
-            ffmpeg_loader=_loader(mock_ffmpeg),
-        )
-
-        # Verify highpass and lowpass filters were called
-        filter_calls = mock_ffmpeg.filter.call_args_list
-        highpass_call = next((c for c in filter_calls if c[0][1] == "highpass"), None)
-        assert highpass_call is not None
-
-        lowpass_call = next((c for c in filter_calls if c[0][1] == "lowpass"), None)
-        assert lowpass_call is not None
-
-        # Verify loudnorm filter was called
-        loudnorm_call = next((c for c in filter_calls if c[0][1] == "loudnorm"), None)
-        assert loudnorm_call is not None
-
-        # Verify metrics
-        assert metrics.name == "highlow_nosampl_loudnorm"
-        assert metrics.backend == "ffmpeg"
-
-
-class TestAresamplLoudnormFixed:
-    """Tests for aresampl_loudnorm_fixed step."""
-
-    def test_aresampl_loudnorm_fixed_calls_ffmpeg_correctly(self, tmp_path: Path, mock_ffmpeg: MagicMock) -> None:
-        """Test that aresampl_loudnorm_fixed constructs correct ffmpeg pipeline."""
-        input_file = tmp_path / "in.wav"
-        output_file = tmp_path / "out.wav"
-        input_file.write_bytes(b"\x00\x01")
-
-        metrics = aresampl_loudnorm_fixed(
-            input_path=input_file,
-            output_path=output_file,
-            target_sample_rate=16000,
-            target_channels=1,
-            target_i=-24.0,
-            target_tp=-2.0,
-            target_lra=15.0,
-            ffmpeg_loader=_loader(mock_ffmpeg),
-        )
-
-        # Verify aresample filter was called with osr (not ar)
-        filter_calls = mock_ffmpeg.filter.call_args_list
-        aresample_call = next((c for c in filter_calls if c[0][1] == "aresample"), None)
-        assert aresample_call is not None
-        assert "osr" in aresample_call[1] or aresample_call[1].get("osr") == 16000
-
-        # Verify loudnorm filter was called
-        loudnorm_call = next((c for c in filter_calls if c[0][1] == "loudnorm"), None)
-        assert loudnorm_call is not None
-
-        # Verify metrics
-        assert metrics.name.startswith("aresampl_loudnorm_fixed")
-        assert metrics.backend == "ffmpeg"
-
-
-class TestAresamplLoudnormFixed2:
-    """Tests for aresampl_loudnorm_fixed2 step."""
-
-    def test_aresampl_loudnorm_fixed2_calls_ffmpeg_correctly(self, tmp_path: Path, mock_ffmpeg: MagicMock) -> None:
-        """Test that aresampl_loudnorm_fixed2 constructs correct ffmpeg pipeline."""
-        input_file = tmp_path / "in.wav"
-        output_file = tmp_path / "out.wav"
-        input_file.write_bytes(b"\x00\x01")
-
-        metrics = aresampl_loudnorm_fixed2(
-            input_path=input_file,
-            output_path=output_file,
-            target_sample_rate=16000,
-            target_channels=1,
-            target_i=-24.0,
-            target_tp=-2.0,
-            target_lra=15.0,
-            ffmpeg_loader=_loader(mock_ffmpeg),
-        )
-
-        # Verify aresample filter was called with osr and precision
-        filter_calls = mock_ffmpeg.filter.call_args_list
-        aresample_call = next((c for c in filter_calls if c[0][1] == "aresample"), None)
-        assert aresample_call is not None
-        assert aresample_call[1].get("precision") == "24"
-
-        # Verify loudnorm filter was called
-        loudnorm_call = next((c for c in filter_calls if c[0][1] == "loudnorm"), None)
-        assert loudnorm_call is not None
-
-        # Verify metrics
-        assert metrics.name.startswith("aresampl_loudnorm_fixed2")
-        assert metrics.backend == "ffmpeg"
-
-    def test_aresampl_loudnorm_fixed2_handles_ffmpeg_error(self, tmp_path: Path, mock_ffmpeg: MagicMock) -> None:
-        """Test that aresampl_loudnorm_fixed2 handles ffmpeg errors correctly."""
-        from backend.preprocess.errors import StepExecutionError
-
-        input_file = tmp_path / "in.wav"
-        output_file = tmp_path / "out.wav"
-        input_file.write_bytes(b"\x00\x01")
-
-        mock_ffmpeg.Error = MockFFmpegError
-        mock_ffmpeg.run.side_effect = MockFFmpegError("ffmpeg", b"", b"Error: Option not found")
-
-        with pytest.raises(StepExecutionError) as excinfo:
-            aresampl_loudnorm_fixed2(
-                input_path=input_file,
-                output_path=output_file,
-                target_sample_rate=16000,
-                target_channels=1,
-                target_i=-24.0,
-                target_tp=-2.0,
-                target_lra=15.0,
-                ffmpeg_loader=_loader(mock_ffmpeg),
-            )
-
-        assert "ffmpeg failed" in str(excinfo.value).lower()
-
-
-class TestLoudnorm2PassLinear:
-    """Tests for loudnorm_2pass_linear step."""
-
-    def test_loudnorm_2pass_linear_calls_ffmpeg_correctly(self, tmp_path: Path, mock_ffmpeg: MagicMock) -> None:
-        """Test that loudnorm_2pass_linear constructs correct ffmpeg pipeline."""
-        input_file = tmp_path / "in.wav"
-        output_file = tmp_path / "out.wav"
-        input_file.write_bytes(b"\x00\x01")
-
-        metrics = loudnorm_2pass_linear(
-            input_path=input_file,
-            output_path=output_file,
-            target_sample_rate=16000,
-            target_channels=1,
-            ffmpeg_loader=_loader(mock_ffmpeg),
-        )
-
-        # Verify loudnorm filter was called with linear and dual_mono
-        filter_call = mock_ffmpeg.filter.call_args
-        assert filter_call[0][1] == "loudnorm"
-        assert filter_call[1]["linear"] == "true"
-        assert filter_call[1]["dual_mono"] == "true"
-
-        # Verify metrics
-        assert metrics.name == "loudnorm_2pass_linear"
-        assert metrics.backend == "ffmpeg"
-
-
-class TestLimiterOnly:
-    """Tests for limiter_only step."""
-
-    def test_limiter_only_calls_ffmpeg_correctly(self, tmp_path: Path, mock_ffmpeg: MagicMock) -> None:
-        """Test that limiter_only constructs correct ffmpeg pipeline."""
-        input_file = tmp_path / "in.wav"
-        output_file = tmp_path / "out.wav"
-        input_file.write_bytes(b"\x00\x01")
-
-        metrics = limiter_only(
-            input_path=input_file,
-            output_path=output_file,
-            target_sample_rate=16000,
-            target_channels=1,
-            ffmpeg_loader=_loader(mock_ffmpeg),
-        )
-
-        # Verify alimiter filter was called
-        filter_call = mock_ffmpeg.filter.call_args
-        assert filter_call[0][1] == "alimiter"
-
-        # Verify metrics
-        assert metrics.name == "limiter_only"
-        assert metrics.backend == "ffmpeg"
-
-
-class TestSoxPeakNormalize:
-    """Tests for sox_peak_normalize step."""
-
-    def test_sox_peak_normalize_calls_ffmpeg_correctly(self, tmp_path: Path, mock_ffmpeg: MagicMock) -> None:
-        """Test that sox_peak_normalize constructs correct ffmpeg pipeline."""
-        input_file = tmp_path / "in.wav"
-        output_file = tmp_path / "out.wav"
-        input_file.write_bytes(b"\x00\x01")
-
-        metrics = sox_peak_normalize(
-            input_path=input_file,
-            output_path=output_file,
-            target_sample_rate=16000,
-            target_channels=1,
-            target_db=-3.0,
-            ffmpeg_loader=_loader(mock_ffmpeg),
-        )
-
-        # Verify volume filter was called with target dB
-        filter_call = mock_ffmpeg.filter.call_args
-        assert filter_call[0][1] == "volume"
-        # Volume can be passed as string like "-3.0dB" or as a number
-        volume_value = filter_call[1].get("volume", "")
-        assert "-3.0" in str(volume_value) or volume_value == "-3.0dB"
-
-        # Verify metrics
-        assert metrics.name.startswith("sox_peak_normalize")
-        assert metrics.backend == "ffmpeg"
-
-
-class TestCompressorWithLimiter:
-    """Tests for compressor_with_limiter step."""
-
-    def test_compressor_with_limiter_calls_ffmpeg_correctly(self, tmp_path: Path, mock_ffmpeg: MagicMock) -> None:
-        """Test that compressor_with_limiter constructs correct ffmpeg pipeline."""
-        input_file = tmp_path / "in.wav"
-        output_file = tmp_path / "out.wav"
-        input_file.write_bytes(b"\x00\x01")
-
-        metrics = compressor_with_limiter(
-            input_path=input_file,
-            output_path=output_file,
-            target_sample_rate=16000,
-            target_channels=1,
-            ffmpeg_loader=_loader(mock_ffmpeg),
-        )
-
-        # Verify compand filter was called
-        filter_calls = mock_ffmpeg.filter.call_args_list
-        compand_call = next((c for c in filter_calls if c[0][1] == "compand"), None)
-        assert compand_call is not None
-
-        # Verify alimiter filter was called
-        limiter_call = next((c for c in filter_calls if c[0][1] == "alimiter"), None)
-        assert limiter_call is not None
-
-        # Verify metrics
-        assert metrics.name == "compressor_with_limiter"
-        assert metrics.backend == "ffmpeg"
-
-
-class TestDynaudnormConservative:
-    """Tests for dynaudnorm_conservative step."""
-
-    def test_dynaudnorm_conservative_calls_ffmpeg_correctly(self, tmp_path: Path, mock_ffmpeg: MagicMock) -> None:
-        """Test that dynaudnorm_conservative constructs correct ffmpeg pipeline."""
-        input_file = tmp_path / "in.wav"
-        output_file = tmp_path / "out.wav"
-        input_file.write_bytes(b"\x00\x01")
-
-        metrics = dynaudnorm_conservative(
-            input_path=input_file,
-            output_path=output_file,
-            target_sample_rate=16000,
-            target_channels=1,
-            ffmpeg_loader=_loader(mock_ffmpeg),
-        )
-
-        # Verify dynaudnorm filter was called with conservative parameters
-        filter_call = mock_ffmpeg.filter.call_args
-        assert filter_call[0][1] == "dynaudnorm"
-        assert filter_call[1]["f"] == "150"
-        assert filter_call[1]["g"] == "15"
-        assert filter_call[1]["p"] == "0.95"
-
-        # Verify metrics
-        assert metrics.name == "dynaudnorm_conservative"
         assert metrics.backend == "ffmpeg"
