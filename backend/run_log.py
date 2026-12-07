@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, cast
 
@@ -68,52 +69,30 @@ class JsonlRunLog:
             f.flush()
         return run_id
 
-    def _next_id(self) -> int:
-        """Return ``max(id) + 1``; 1 on missing/empty file."""
+    def _iter_records(self) -> Iterator[dict[str, Any]]:
+        """Yield each parseable object line in stored order; nothing for a missing file."""
         if not self.path.exists():
-            return 1
-        max_id = 0
+            return
         with self.path.open("r", encoding="utf-8") as f:
             for raw_line in f:
                 line = raw_line.strip()
                 if not line:
                     continue
                 record = _parse_jsonl_record(line, self.path)
-                if record is None:
-                    continue
-                rec_id = record.get("id")
-                if isinstance(rec_id, int) and rec_id > max_id:
-                    max_id = rec_id
-        return max_id + 1
+                if record is not None:
+                    yield record
+
+    def _next_id(self) -> int:
+        """Return ``max(id) + 1``; 1 on missing/empty file."""
+        ids = (rec_id for record in self._iter_records() if isinstance(rec_id := record.get("id"), int))
+        return max((0, *ids)) + 1
 
     def tail(self, limit: int) -> list[dict[str, Any]]:
         """Return the last ``limit`` records in stored order (oldest-of-tail first)."""
-        if limit <= 0 or not self.path.exists():
+        if limit <= 0:
             return []
-        records: list[dict[str, Any]] = []
-        with self.path.open("r", encoding="utf-8") as f:
-            for raw_line in f:
-                line = raw_line.strip()
-                if not line:
-                    continue
-                record = _parse_jsonl_record(line, self.path)
-                if record is None:
-                    continue
-                records.append(record)
-        return records[-limit:]
+        return list(self._iter_records())[-limit:]
 
     def get(self, run_id: int) -> dict[str, Any] | None:
         """Return the record with the given ``id``, or ``None`` if absent."""
-        if not self.path.exists():
-            return None
-        with self.path.open("r", encoding="utf-8") as f:
-            for raw_line in f:
-                line = raw_line.strip()
-                if not line:
-                    continue
-                record = _parse_jsonl_record(line, self.path)
-                if record is None:
-                    continue
-                if record.get("id") == run_id:
-                    return record
-        return None
+        return next((record for record in self._iter_records() if record.get("id") == run_id), None)
