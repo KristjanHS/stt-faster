@@ -11,11 +11,6 @@ from pathlib import Path
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 
-# Import cycles in backend/ still open; each AI-debt sweep Stage 5.x slice deletes one entry.
-_ALLOWED_CYCLES: set[frozenset[str]] = {
-    frozenset({"backend.components", "backend.processor"}),
-}
-
 
 def _module_name(path: Path, root: Path) -> str:
     parts = list(path.relative_to(root).with_suffix("").parts)
@@ -91,12 +86,9 @@ def _cycles(graph: dict[str, set[str]]) -> set[frozenset[str]]:
 
 
 def test_backend_has_no_import_cycles():
-    """Every import cycle in backend/ must be on the shrinking allowlist; a fixed cycle must leave it."""
+    """No import cycle in backend/, counting function-local, TYPE_CHECKING and parent-package imports."""
     cycles = _cycles(_import_graph(_REPO_ROOT / "backend"))
-    assert cycles == _ALLOWED_CYCLES, (
-        f"new cycles: {sorted(sorted(c) for c in cycles - _ALLOWED_CYCLES)}; "
-        f"fixed but still allowlisted: {sorted(sorted(c) for c in _ALLOWED_CYCLES - cycles)}"
-    )
+    assert not cycles, f"import cycles: {sorted(sorted(c) for c in cycles)}"
 
 
 def _imports_backend(module_path: Path) -> bool:

@@ -5,7 +5,7 @@ import logging
 from dataclasses import dataclass
 from datetime import datetime, UTC
 from pathlib import Path
-from typing import Any, TYPE_CHECKING
+from typing import Any
 
 from backend.preprocess.config import PreprocessConfig
 from backend.run_log import JsonlRunLog
@@ -18,8 +18,6 @@ from backend.services.interfaces import (
 from backend.transcribe import TranscriptionMetrics
 from backend.types import FileProcessingStats
 
-if TYPE_CHECKING:
-    from backend.processor import TranscriptionProcessor
 
 LOGGER = logging.getLogger(__name__)
 
@@ -521,6 +519,19 @@ def _resolve_output_path(
     return output_dir / f"{base_name}{output_ext}"
 
 
+@dataclass(frozen=True)
+class FileProcessorSettings:
+    """Per-run values `FileProcessor` reads; `TranscriptionProcessor.set_variant_output` swaps in a copy."""
+
+    preset: str
+    language: str | None
+    output_format: str
+    disable_file_moving: bool = False
+    output_base_dir: Path | None = None
+    variant_number: int | None = None
+    variant_name: str | None = None
+
+
 class FileProcessor:
     """Handles per-file transcription processing."""
 
@@ -529,7 +540,7 @@ class FileProcessor:
         transcription_service: TranscriptionService,
         output_writer: OutputWriter,
         file_mover_policy: FileMoverPolicy,
-        processor_ref: "TranscriptionProcessor",
+        settings: FileProcessorSettings,
     ):
         """Initialize the file processor.
 
@@ -537,7 +548,7 @@ class FileProcessor:
             transcription_service: Service for transcribing audio files
             output_writer: Service for writing transcription output
             file_mover_policy: Policy for moving processed files
-            processor_ref: Reference to the parent TranscriptionProcessor for config access
+            settings: Per-run model/output values
 
         Note: file status is captured in the returned ``FileProcessingStats`` and
         carried through to the JSONL ``files[]`` array by :func:`summarize_run`.
@@ -546,43 +557,7 @@ class FileProcessor:
         self._transcription_service = transcription_service
         self._output_writer = output_writer
         self._file_mover_policy = file_mover_policy
-        self._processor_ref = processor_ref
-
-    @property
-    def preset(self) -> str:
-        return self._processor_ref.preset
-
-    @property
-    def language(self) -> str | None:
-        return self._processor_ref.language
-
-    @property
-    def output_format(self) -> str:
-        return self._processor_ref.output_format
-
-    @property
-    def diarize(self) -> bool:
-        return self._processor_ref.diarize
-
-    @property
-    def num_speakers(self) -> int:
-        return self._processor_ref.num_speakers
-
-    @property
-    def _disable_file_moving(self) -> bool:
-        return self._processor_ref._disable_file_moving  # pyright: ignore[reportPrivateUsage]
-
-    @property
-    def _output_base_dir(self) -> Path | None:
-        return self._processor_ref._output_base_dir  # pyright: ignore[reportPrivateUsage]
-
-    @property
-    def _variant_number(self) -> int | None:
-        return self._processor_ref._variant_number  # pyright: ignore[reportPrivateUsage]
-
-    @property
-    def _variant_name(self) -> str | None:
-        return self._processor_ref._variant_name  # pyright: ignore[reportPrivateUsage]
+        self.settings = settings
 
     def process_file(self, file_path: str) -> FileProcessingStats:
         """Process a single audio file.
@@ -606,27 +581,27 @@ class FileProcessor:
             output_path = _resolve_output_path(
                 file_path_obj=file_path_obj,
                 input_folder=self._file_mover_policy.input_folder,
-                output_base_dir=self._output_base_dir,
-                output_format=self.output_format,
-                variant_number=self._variant_number,
-                variant_name=self._variant_name,
+                output_base_dir=self.settings.output_base_dir,
+                output_format=self.settings.output_format,
+                variant_number=self.settings.variant_number,
+                variant_name=self.settings.variant_name,
             )
 
             # Perform transcription and capture metrics
             request = TranscriptionRequest(
                 audio_path=str(file_path_obj),
                 output_path=str(output_path),
-                preset=self.preset,
-                language=self.language,
+                preset=self.settings.preset,
+                language=self.settings.language,
             )
             result = self._transcription_service.transcribe(request)
             metrics = result.metrics
 
             # Write output using the service
-            created_files = self._output_writer.write(str(output_path), result.payload, self.output_format)
+            created_files = self._output_writer.write(str(output_path), result.payload, self.settings.output_format)
 
             # Move audio and all output files to processed folder (unless disabled)
-            if not self._disable_file_moving:
+            if not self.settings.disable_file_moving:
                 if audio_file := file_path_obj:
                     if audio_file.exists():
                         dest_audio = self._file_mover_policy.processed_folder / audio_file.name
@@ -634,7 +609,7 @@ class FileProcessor:
                         LOGGER.debug("Moved audio to: %s", dest_audio)
 
                 # Move the files created by the output writer (unless _output_base_dir is set)
-                if not self._output_base_dir:
+                if not self.settings.output_base_dir:
                     for created_file in created_files:
                         if created_file.exists():
                             dest_output = self._file_mover_policy.processed_folder / created_file.name
@@ -653,7 +628,7 @@ class FileProcessor:
             LOGGER.error("Failed to process %s: %s", file_path, error_msg, exc_info=True)
 
             # Move failed file to failed folder (unless disabled)
-            if not self._disable_file_moving:
+            if not self.settings.disable_file_moving:
                 self._file_mover_policy.move_to_failed(file_path_obj)
             return FileProcessingStats(file_path=file_path, status="failed", error_message=error_msg)
 

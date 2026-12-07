@@ -573,7 +573,7 @@ def test_process_file_move_failure_keeps_pending_status(
 def test_process_file_preserves_subdirectory_structure_with_output_base_dir(
     temp_folder: Path,
 ) -> None:
-    """Test that files in subdirectories preserve directory structure when _output_base_dir is set.
+    """Test that files in subdirectories preserve directory structure when an output base dir is set.
 
     This prevents collisions when files with the same name exist in different subdirectories.
     """
@@ -632,7 +632,7 @@ def test_process_file_preserves_subdirectory_structure_with_output_base_dir(
         run_config=run_config,
         disable_file_moving=True,
     )
-    processor._output_base_dir = output_base
+    processor.set_variant_output(output_base, None, None)
 
     # Process both files
     result1 = processor.process_file(str(audio1))
@@ -660,7 +660,7 @@ def test_process_file_preserves_subdirectory_structure_with_output_base_dir(
 def test_process_file_root_level_file_with_output_base_dir(
     temp_folder: Path,
 ) -> None:
-    """Test that files at root level work correctly with _output_base_dir (no subdirectory created)."""
+    """Test that files at root level work correctly with an output base dir (no subdirectory created)."""
     # Create file at root level
     audio_file = temp_folder / "audio.wav"
     audio_file.touch()
@@ -706,7 +706,7 @@ def test_process_file_root_level_file_with_output_base_dir(
         run_config=run_config,
         disable_file_moving=True,
     )
-    processor._output_base_dir = output_base
+    processor.set_variant_output(output_base, None, None)
 
     result = processor.process_file(str(audio_file))
 

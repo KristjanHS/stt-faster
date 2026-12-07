@@ -3,11 +3,12 @@
 import logging
 import math
 import time
+from dataclasses import replace
 from pathlib import Path
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Union
 
-from backend.components import FileMoverPolicy, FileProcessor, FolderScanner, summarize_run
+from backend.components import FileMoverPolicy, FileProcessor, FileProcessorSettings, FolderScanner, summarize_run
 from backend.run_config import RunConfig
 from backend.preprocess.io import AudioInfo, inspect_audio
 from backend.progress import REPORTER, ProgressReporter
@@ -94,15 +95,10 @@ class TranscriptionProcessor:
         self.output_format = self.effective_config.output_format
         self.diarize = self.effective_config.diarize
         self.num_speakers = self.effective_config.num_speakers
-        self._disable_file_moving = disable_file_moving
 
         # For backward compatibility with existing code that expects these attributes
         self.db = None  # Will be removed once all references are updated
         self._variant = variant
-
-        self._output_base_dir: Path | None = None  # For multi-variant: base dir for outputs
-        self._variant_number: int | None = None  # For multi-variant: variant number for filename prefix
-        self._variant_name: str | None = None  # For multi-variant: variant name for filename prefix
 
         # Initialize components
         self._folder_scanner = FolderScanner(self.input_folder)
@@ -111,7 +107,12 @@ class TranscriptionProcessor:
             transcription_service=transcription_service,
             output_writer=output_writer,
             file_mover_policy=self._file_mover_policy,
-            processor_ref=self,
+            settings=FileProcessorSettings(
+                preset=self.preset,
+                language=self.language,
+                output_format=self.output_format,
+                disable_file_moving=disable_file_moving,
+            ),
         )
         self._run_log = run_log
 
@@ -140,6 +141,12 @@ class TranscriptionProcessor:
     def failed_folder(self, value: Path) -> None:
         """Set the failed folder path."""
         self._file_mover_policy.failed_folder = Path(value)
+
+    def set_variant_output(self, run_folder: Path, number: int | None, name: str | None) -> None:
+        """Write outputs under ``run_folder``, filenames prefixed with the variant number and name."""
+        self._file_processor.settings = replace(
+            self._file_processor.settings, output_base_dir=run_folder, variant_number=number, variant_name=name
+        )
 
     def scan_folder(self) -> list[str]:
         """Scan the input folder for audio files.

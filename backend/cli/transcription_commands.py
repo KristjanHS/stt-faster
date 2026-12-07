@@ -347,9 +347,7 @@ def _run_single_variant(
         # with variant number so outputs don't collide.
         processor.processed_folder = run_folder
         processor.failed_folder = run_folder / "failed"
-        processor._output_base_dir = run_folder  # type: ignore[reportPrivateUsage]
-        processor._variant_number = variant.number  # type: ignore[reportPrivateUsage]
-        processor._variant_name = variant.name  # type: ignore[reportPrivateUsage]
+        processor.set_variant_output(run_folder, variant.number, variant.name)
         processor.processed_folder.mkdir(exist_ok=True, parents=True)
         processor.failed_folder.mkdir(exist_ok=True, parents=True)
 
