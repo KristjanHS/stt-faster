@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 import argparse
+import fcntl
+import gc
 import logging
 import os
+import shutil
 import subprocess  # nosec B404 - fixed ffmpeg argv
+import sys
 import time
 import tomllib
+import urllib.request
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,12 +20,17 @@ from typing import Any, Callable
 
 import numpy as np
 
+from backend.components import FAILED_FOLDER_NAME, PROCESSED_FOLDER_NAME
 from backend.preprocess.io import inspect_audio
 
 LOGGER = logging.getLogger(__name__)
 
 DEFAULT_CONFIG_PATH = Path("~/.config/stt-faster/autopilot.toml").expanduser()
-LOG_PATH = Path(__file__).resolve().parents[1] / "logs" / "autopilot.log"
+REPO = Path(__file__).resolve().parents[1]
+MANAGER = REPO / "scripts" / "transcribe_manager.py"
+LOG_PATH = REPO / "logs" / "autopilot.log"
+LOCK_PATH = Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp") / "stt-autopilot.lock"  # nosec B108
+STAGE_DIR = ".autopilot"
 SAMPLE_RATE = 16_000
 SHORT_WAV_SECONDS = 90.0
 REVIEW_PROB = 0.7
@@ -149,6 +159,11 @@ class WhisperScorer:
         lang, prob, _ranked = self._model.detect_language(audio=audio)
         return lang, float(prob)
 
+    def close(self) -> None:
+        """Drop the model so its GPU memory is free before the route subprocesses run."""
+        self._model = None
+        gc.collect()
+
 
 def make_detector(
     cfg: AutopilotConfig,
@@ -182,28 +197,180 @@ def decide(
     return Decision(all_routes, lang, sum(same) / len(same), both=True)
 
 
-def run_pass(cfg: AutopilotConfig, *, detector: Detector, dry_run: bool, now: Callable[[], float] = time.time) -> int:
-    missing = [p for p in (cfg.inbox, cfg.input, cfg.archive) if not p.is_dir()]
-    if missing:
-        LOGGER.error("Configured path(s) missing: %s", ", ".join(map(str, missing)))
-        return 1
-    if not dry_run:
-        LOGGER.error("Only --dry-run is implemented")
-        return 2
-    incoming = stable_wavs(cfg.inbox, now(), cfg.stable_seconds)
-    for wav in incoming:
-        LOGGER.info("would ingest %s", wav.name)
-    all_routes = tuple(cfg.routes)
-    for wav in [*incoming, *top_level_wavs(cfg.input)]:
-        results = detector(wav)
-        for r in results:
-            LOGGER.info("  %s  slice @%6.0fs  %s %.2f", wav.name, r.start, r.lang, r.prob)
-        decision = decide(results, cfg.code_routes, all_routes, cfg.min_prob)
-        flag = "  [REVIEW]" if decision.both or decision.prob < REVIEW_PROB else ""
-        LOGGER.info(
-            "%s → %s (top: %s %.2f)%s", wav.name, " + ".join(decision.routes), decision.lang, decision.prob, flag
+Runner = Callable[[list[str], Path], int]
+Notifier = Callable[[str, str, str], None]
+
+
+def unique_path(folder: Path, name: str) -> Path:
+    """``folder/name``, or the first free ``<stem>-N<suffix>`` — never an existing file."""
+    dest = folder / name
+    stem, suffix = Path(name).stem, Path(name).suffix
+    n = 0
+    while dest.exists():
+        n += 1
+        dest = folder / f"{stem}-{n}{suffix}"
+    if n:
+        LOGGER.warning("%s exists in %s; using %s", name, folder, dest.name)
+    return dest
+
+
+def route_argv(route: RouteConfig, stage: Path) -> list[str]:
+    argv = [sys.executable, str(MANAGER), "process", str(stage), "--language", route.language]
+    argv += ["--output-format", "txt", "--variant", str(route.variant), "--num-speakers", str(route.num_speakers)]
+    argv += ["--diarize" if route.diarize else "--no-diarize"]
+    return argv + (["--preset", route.preset] if route.preset else [])
+
+
+def run_subprocess(argv: list[str], log_path: Path) -> int:
+    with log_path.open("w", encoding="utf-8") as log:
+        return subprocess.run(argv, stdout=log, stderr=subprocess.STDOUT, cwd=REPO, check=False).returncode  # nosec B603
+
+
+def ntfy_notifier(server: str, topic: str) -> Notifier:
+    if not server.startswith(("https://", "http://")):
+        raise ValueError(f"ntfy_server must be http(s): {server}")
+
+    def notify(title: str, body: str, priority: str) -> None:
+        request = urllib.request.Request(
+            f"{server.rstrip('/')}/{topic}",
+            data=body.encode("utf-8"),
+            headers={"Title": title, "Priority": priority},
+            method="POST",
         )
-    return 0
+        try:
+            urllib.request.urlopen(request, timeout=15).close()  # nosec B310 - scheme checked above
+        except (OSError, ValueError) as exc:
+            LOGGER.warning("ntfy POST failed: %s", exc)
+
+    return notify
+
+
+def _log_tail(path: Path, lines: int = 20) -> str:
+    return "\n".join(path.read_text(encoding="utf-8", errors="replace").splitlines()[-lines:]) if path.is_file() else ""
+
+
+def _link_or_copy(src: Path, dest: Path) -> None:
+    try:
+        os.link(src, dest)
+    except OSError:
+        shutil.copy2(src, dest)
+
+
+def ingest(cfg: AutopilotConfig, now: float) -> None:
+    for wav in top_level_wavs(cfg.inbox):
+        if now - wav.stat().st_mtime < cfg.stable_seconds:
+            LOGGER.info("%s still syncing; next pass", wav.name)
+            continue
+        dest = unique_path(cfg.input, wav.name)
+        shutil.move(wav, dest)
+        LOGGER.info("ingested %s", dest.name)
+
+
+def fail_wav(cfg: AutopilotConfig, wav: Path, report: str, notify: Notifier) -> None:
+    failed = cfg.input / FAILED_FOLDER_NAME
+    failed.mkdir(exist_ok=True)
+    dest = unique_path(failed, wav.name)
+    shutil.move(wav, dest)
+    (failed / f"{dest.stem}.error.log").write_text(report, encoding="utf-8")
+    first = report.strip().splitlines()[0] if report.strip() else "unknown error"
+    LOGGER.error("FAILED %s: %s", wav.name, first)
+    notify("stt autopilot FAILED", f"FAILED {wav.name}: {first}", "high")
+
+
+def process_wav(cfg: AutopilotConfig, wav: Path, routes: tuple[str, ...], runner: Runner, notify: Notifier) -> bool:
+    hold = cfg.input / STAGE_DIR / wav.stem
+    hold.mkdir(parents=True, exist_ok=True)
+    held = hold / wav.name
+    shutil.move(wav, held)
+    errors: list[str] = []
+    for name in routes:
+        stage = hold / name
+        shutil.rmtree(stage, ignore_errors=True)
+        stage.mkdir()
+        _link_or_copy(held, stage / wav.name)
+        log = hold / f"{name}.log"
+        LOGGER.info("%s: running route %s", wav.name, name)
+        code = runner(route_argv(cfg.routes[name], stage), log)
+        txt = stage / PROCESSED_FOLDER_NAME / f"{wav.stem}.txt"
+        if code == 0 and txt.is_file():
+            suffix = "" if len(routes) == 1 else f".{name}"
+            for folder in (cfg.inbox, cfg.archive):
+                shutil.copy2(txt, unique_path(folder, f"{wav.stem}{suffix}.txt"))
+            LOGGER.info("%s: delivered %s%s.txt", wav.name, wav.stem, suffix)
+        else:
+            errors.append(f"{name} exit {code}{'' if code else ', no txt'} — {_log_tail(log, 1)}\n{_log_tail(log)}\n")
+    if errors:
+        fail_wav(cfg, held, "\n".join(errors), notify)
+    else:
+        shutil.move(held, unique_path(cfg.archive, wav.name))
+    shutil.rmtree(hold)
+    return not errors
+
+
+def run_pass(
+    cfg: AutopilotConfig,
+    *,
+    detector: Detector,
+    dry_run: bool,
+    runner: Runner = run_subprocess,
+    notify: Notifier | None = None,
+    release: Callable[[], None] = lambda: None,
+    lock_path: Path = LOCK_PATH,
+    now: Callable[[], float] = time.time,
+) -> int:
+    send = notify or ntfy_notifier(cfg.ntfy_server, cfg.ntfy_topic)
+    with lock_path.open("w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            LOGGER.info("previous pass still running")
+            return 0
+        missing = [p for p in (cfg.inbox, cfg.input, cfg.archive) if not p.is_dir()]
+        if missing:
+            LOGGER.error("Configured path(s) missing: %s", ", ".join(map(str, missing)))
+            if not dry_run:
+                send("stt autopilot FAILED", f"FAILED config: {', '.join(map(str, missing))} missing", "high")
+            return 1
+        if dry_run:
+            wavs = stable_wavs(cfg.inbox, now(), cfg.stable_seconds)
+            for wav in wavs:
+                LOGGER.info("would ingest %s", wav.name)
+            wavs += top_level_wavs(cfg.input)
+        else:
+            ingest(cfg, now())
+            wavs = top_level_wavs(cfg.input)
+        decisions = [(wav, _detect(cfg, wav, detector)) for wav in wavs]
+        release()
+        ok = True
+        for wav, decision in decisions:
+            if dry_run:
+                continue
+            if isinstance(decision, str):
+                fail_wav(cfg, wav, decision, send)
+                ok = False
+                continue
+            if decision.both:
+                send(
+                    "stt autopilot BOTH ROUTES",
+                    f"BOTH ROUTES {wav.name} (top: {decision.lang} {decision.prob:.2f})",
+                    "default",
+                )
+            ok = process_wav(cfg, wav, decision.routes, runner, send) and ok
+        return 0 if ok else 1
+
+
+def _detect(cfg: AutopilotConfig, wav: Path, detector: Detector) -> Decision | str:
+    """The route decision, or the error report when the wav can't be read."""
+    try:
+        results = detector(wav)
+    except Exception as exc:  # noqa: BLE001 - any unreadable wav goes to failed/, the pass continues
+        return f"detect failed: {exc}\n"
+    for r in results:
+        LOGGER.info("  %s  slice @%6.0fs  %s %.2f", wav.name, r.start, r.lang, r.prob)
+    decision = decide(results, cfg.code_routes, tuple(cfg.routes), cfg.min_prob)
+    flag = "  [REVIEW]" if decision.both or decision.prob < REVIEW_PROB else ""
+    LOGGER.info("%s → %s (top: %s %.2f)%s", wav.name, " + ".join(decision.routes), decision.lang, decision.prob, flag)
+    return decision
 
 
 def cmd_autopilot(args: argparse.Namespace) -> int:
@@ -216,5 +383,5 @@ def cmd_autopilot(args: argparse.Namespace) -> int:
     handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
     logging.getLogger().addHandler(handler)
     cfg = load_config(Path(args.config))
-    detector = make_detector(cfg, WhisperScorer(cfg.model))
-    return run_pass(cfg, detector=detector, dry_run=args.dry_run)
+    scorer = WhisperScorer(cfg.model)
+    return run_pass(cfg, detector=make_detector(cfg, scorer), dry_run=args.dry_run, release=scorer.close)

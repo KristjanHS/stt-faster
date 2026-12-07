@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import fcntl
 import os
 from dataclasses import replace
 from pathlib import Path
@@ -19,6 +20,7 @@ from backend.autopilot import (
     slice_windows,
     stable_wavs,
 )
+from backend.components import FolderScanner
 from scripts.transcribe_manager import create_parser
 
 EXAMPLE = Path(__file__).resolve().parents[2] / "scripts" / "autopilot.example.toml"
@@ -133,3 +135,140 @@ def test_missing_path_fails_before_any_detection(tmp_path: Path) -> None:
 def test_cli_parses_autopilot_once() -> None:
     args = create_parser().parse_args(["autopilot", "--once", "--dry-run", "--config", "/x.toml"])
     assert (args.command, args.once, args.dry_run, args.config) == ("autopilot", True, True, "/x.toml")
+
+
+class _FakeProcess:
+    """Stands in for `transcribe_manager.py process`: writes processed/<stem>.txt unless told to fail."""
+
+    def __init__(self, fail_routes: tuple[str, ...] = (), exit_code: int = 0) -> None:
+        self.fail_routes = fail_routes
+        self.exit_code = exit_code
+        self.calls: list[list[str]] = []
+
+    def __call__(self, argv: list[str], log_path: Path) -> int:
+        self.calls.append(argv)
+        stage = Path(argv[3])
+        if stage.name in self.fail_routes:
+            log_path.write_text("loading model\nCUDA out of memory\n", encoding="utf-8")
+            return 1
+        (stage / "processed").mkdir()
+        for wav in stage.glob("*.wav"):
+            (stage / "processed" / f"{wav.stem}.txt").write_text(stage.name, encoding="utf-8")
+            wav.rename(stage / "processed" / wav.name)
+        return self.exit_code
+
+
+def _real_pass(
+    cfg: AutopilotConfig, tmp: Path, langs: list[str], runner: _FakeProcess, sent: list[tuple[str, str, str]]
+) -> int:
+    return run_pass(
+        cfg,
+        detector=lambda _p: [_r(lang) for lang in langs],
+        dry_run=False,
+        runner=runner,
+        notify=lambda *msg: sent.append(msg),
+        lock_path=tmp / "lock",
+        now=lambda: 10_000.0,
+    )
+
+
+def test_single_route_archives_wav_and_delivers_txt(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path)
+    _touch(cfg.inbox / "talk.wav", 9_000.0)
+    runner, sent = _FakeProcess(), list[tuple[str, str, str]]()
+    assert _real_pass(cfg, tmp_path, ["et", "et", "en"], runner, sent) == 0
+    assert (cfg.archive / "talk.wav").exists()
+    assert (cfg.inbox / "talk.txt").read_text() == "et" == (cfg.archive / "talk.txt").read_text()
+    assert sorted(p.name for p in cfg.input.iterdir()) == [".autopilot"]
+    assert list((cfg.input / ".autopilot").iterdir()) == []
+    assert [c[c.index("--language") + 1] for c in runner.calls] == ["et"]
+    assert sent == []
+
+
+def test_both_routes_deliver_suffixed_txts_and_notify(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path)
+    _touch(cfg.input / "mix.wav", 9_000.0)
+    runner, sent = _FakeProcess(), list[tuple[str, str, str]]()
+    assert _real_pass(cfg, tmp_path, ["de", "de", "de"], runner, sent) == 0
+    assert sorted(p.name for p in cfg.inbox.iterdir()) == ["mix.en-ja.txt", "mix.et.txt"]
+    assert "--preset" in runner.calls[1] and "large8gb" in runner.calls[1]
+    assert [(title, priority) for title, _body, priority in sent] == [("stt autopilot BOTH ROUTES", "default")]
+
+
+def test_delivery_never_overwrites(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path)
+    (cfg.archive / "talk.txt").write_text("old")
+    _touch(cfg.archive / "talk.wav", 1.0)
+    _touch(cfg.input / "talk.wav", 9_000.0)
+    assert _real_pass(cfg, tmp_path, ["et"], _FakeProcess(), []) == 0
+    assert (cfg.archive / "talk.txt").read_text() == "old"
+    assert (cfg.archive / "talk-1.txt").read_text() == "et"
+    assert (cfg.archive / "talk-1.wav").exists()
+
+
+def test_ingest_clash_keeps_both_wavs(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path)
+    _touch(cfg.input / "talk.wav", 9_000.0)
+    _touch(cfg.inbox / "talk.wav", 9_000.0)
+    assert _real_pass(cfg, tmp_path, ["et"], _FakeProcess(), []) == 0
+    assert sorted(p.name for p in cfg.archive.glob("*.wav")) == ["talk-1.wav", "talk.wav"]
+
+
+def test_failed_route_moves_wav_to_failed_and_keeps_partial_delivery(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path)
+    _touch(cfg.input / "mix.wav", 9_000.0)
+    sent: list[tuple[str, str, str]] = []
+    assert _real_pass(cfg, tmp_path, ["de"], _FakeProcess(fail_routes=("en-ja",)), sent) == 1
+    assert (cfg.input / "failed" / "mix.wav").exists()
+    assert "en-ja exit 1 — CUDA out of memory" in (cfg.input / "failed" / "mix.error.log").read_text()
+    assert sorted(p.name for p in cfg.inbox.iterdir()) == ["mix.et.txt"]
+    assert list(cfg.archive.iterdir()) == [cfg.archive / "mix.et.txt"]
+    assert sent[-1] == ("stt autopilot FAILED", "FAILED mix.wav: en-ja exit 1 — CUDA out of memory", "high")
+
+
+def test_unreadable_wav_fails_without_running_routes(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path)
+    _touch(cfg.input / "bad.wav", 9_000.0)
+    runner, sent = _FakeProcess(), list[tuple[str, str, str]]()
+
+    def broken(_path: Path) -> list[SliceResult]:
+        raise ValueError("ffprobe reported no duration")
+
+    rc = run_pass(
+        cfg, detector=broken, dry_run=False, runner=runner, notify=lambda *m: sent.append(m), lock_path=tmp_path / "l"
+    )
+    assert rc == 1
+    assert runner.calls == []
+    assert "ffprobe reported no duration" in (cfg.input / "failed" / "bad.error.log").read_text()
+    assert sent[0][2] == "high"
+
+
+def test_missing_path_notifies_on_real_pass(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path)
+    cfg.archive.rmdir()
+    sent: list[tuple[str, str, str]] = []
+    assert _real_pass(cfg, tmp_path, ["et"], _FakeProcess(), sent) == 1
+    assert sent[0][1] == f"FAILED config: {cfg.archive} missing"
+
+
+def test_held_lock_skips_pass(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path)
+    _touch(cfg.input / "talk.wav", 9_000.0)
+    with (tmp_path / "lock").open("w") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        assert _real_pass(cfg, tmp_path, ["et"], _FakeProcess(), []) == 0
+    assert (cfg.input / "talk.wav").exists()
+
+
+def test_process_scans_input_top_level_only(tmp_path: Path) -> None:
+    (tmp_path / ".autopilot" / "talk").mkdir(parents=True)
+    (tmp_path / ".autopilot" / "talk" / "talk.wav").write_bytes(b"x")
+    assert FolderScanner(tmp_path).scan_folder() == []
+
+
+def test_nonzero_exit_fails_even_when_txt_was_written(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path)
+    _touch(cfg.input / "talk.wav", 9_000.0)
+    assert _real_pass(cfg, tmp_path, ["et"], _FakeProcess(exit_code=3), []) == 1
+    assert (cfg.input / "failed" / "talk.wav").exists()
+    assert "et exit 3" in (cfg.input / "failed" / "talk.error.log").read_text()
