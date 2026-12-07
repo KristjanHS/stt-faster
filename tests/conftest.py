@@ -18,6 +18,7 @@ from rich.console import Console
 if TYPE_CHECKING:
     from faster_whisper import WhisperModel
 
+_MIN_HF_TOKEN_LEN = 30
 REPORTS_DIR = Path("reports")
 LOGS_DIR = REPORTS_DIR / "logs"
 
@@ -98,7 +99,7 @@ def get_hf_token() -> str | None:
             try:
                 content = token_file.read_text().strip()
                 # Skip if it looks like a token name (starts with [ or is too short)
-                if content and not content.startswith("[") and len(content) > 30:
+                if content and not content.startswith("[") and len(content) > _MIN_HF_TOKEN_LEN:
                     token = content.split("\n")[0].strip()
                     logger.info("HuggingFace token found at: %s", token_file)
                     return token
@@ -116,7 +117,7 @@ def get_hf_token() -> str | None:
         )
         if result.returncode == 0 and result.stdout.strip():
             token = result.stdout.strip()
-            if len(token) > 30:
+            if len(token) > _MIN_HF_TOKEN_LEN:
                 logger.info("HuggingFace token found via huggingface-cli (length: %d)", len(token))
                 return token
     except (FileNotFoundError, subprocess.TimeoutExpired) as e:
