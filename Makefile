@@ -219,12 +219,12 @@ export-reqs: export-reqs-cpu export-reqs-cu130
 
 export-reqs-cpu:
 	@echo ">> Exporting requirements.txt (CPU extra) from uv.lock"
-	uv export --no-hashes --group test --locked --no-emit-project \
+	NO_COLOR=1 uv export --no-hashes --group test --locked --no-emit-project \
 		--extra cpu --format requirements-txt > requirements.txt
 
 export-reqs-cu130:
 	@echo ">> Exporting requirements-gpu.txt (cu130 extra) from uv.lock"
-	uv export --no-hashes --group test --locked --no-emit-project \
+	NO_COLOR=1 uv export --no-hashes --group test --locked --no-emit-project \
 		--extra cu130 --format requirements-txt > requirements-gpu.txt
 
 # --- CI helper targets (used by workflows) -----------------------------------
