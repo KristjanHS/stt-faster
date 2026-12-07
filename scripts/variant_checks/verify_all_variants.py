@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 from backend.preprocess.config import PreprocessConfig
 from backend.preprocess.orchestrator import PreprocessResult
@@ -68,28 +68,25 @@ def verify_variant(variant_number: int) -> bool:
         # Create recording model
         recording_model = RecordingModel()
 
-        # Mock pick_model to return our recording model
-        with patch("backend.variants.executor.pick_model", return_value=recording_model):
-            # Get transcription config
-            transcription_config = create_variant_transcribe_config(variant)
+        transcription_config = create_variant_transcribe_config(variant)
 
-            # Actually call transcribe_with_minimal_params
-            try:
-                transcribe_with_minimal_params(
-                    path=str(audio_path),
-                    preset="et-large",
-                    language="et",
-                    preprocess_config=PreprocessConfig(enabled=False),
-                    preprocess_runner=fake_preprocess_runner,
-                    transcription_config=transcription_config,
-                )
-            except Exception as e:  # noqa: B110
-                # We expect it to fail since we're using fake audio, but we should have captured the call
-                # The call should have been made before any error occurs
-                if not recording_model.calls:
-                    # If no call was captured, this is a real error
-                    print(f"  ❌ Error: Transcription failed before model.transcribe() was called: {e}")  # noqa: T201
-                    return False
+        try:
+            transcribe_with_minimal_params(
+                path=str(audio_path),
+                preset="et-large",
+                language="et",
+                preprocess_config=PreprocessConfig(enabled=False),
+                preprocess_runner=fake_preprocess_runner,
+                transcription_config=transcription_config,
+                model_picker=lambda _preset: recording_model,
+            )
+        except Exception as e:
+            # We expect it to fail since we're using fake audio, but we should have captured the call
+            # The call should have been made before any error occurs
+            if not recording_model.calls:
+                # If no call was captured, this is a real error
+                print(f"  ❌ Error: Transcription failed before model.transcribe() was called: {e}")  # noqa: T201
+                return False
 
         # Verify we captured a call
         if not recording_model.calls:
@@ -110,11 +107,11 @@ def verify_variant(variant_number: int) -> bool:
         # Derive expected parameters from the variant's transcription config
         # Use to_kwargs() to get only explicitly set parameters (same as executor does)
         expected_kwargs_from_config = transcription_config.to_kwargs()
-        
+
         # Language is always added by the executor if provided
         expected_kwargs = expected_kwargs_from_config.copy()
         expected_kwargs["language"] = "et"  # From the test call
-        
+
         # Handle logprob_threshold -> log_prob_threshold conversion
         # The executor converts logprob_threshold to log_prob_threshold when calling model.transcribe()
         if "logprob_threshold" in expected_kwargs:
@@ -136,7 +133,7 @@ def verify_variant(variant_number: int) -> bool:
             actual_param = param
             if param == "logprob_threshold" and "log_prob_threshold" in actual_kwargs:
                 actual_param = "log_prob_threshold"
-            
+
             if actual_param not in actual_kwargs:
                 print(f"    ❌ {param}: MISSING (expected {expected_value})")  # noqa: T201
                 all_correct = False

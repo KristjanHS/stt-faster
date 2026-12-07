@@ -122,7 +122,7 @@ include = ["backend*", "scripts*", "installer*"]
 
 [tool.ruff]
 line-length = 120
-exclude = [".git", "__pycache__", ".venv", "venv", "build", "dist", "scripts/variant_checks"]
+exclude = [".git", "__pycache__", ".venv", "venv", "build", "dist"]
 
 [tool.ruff.lint]
 # E203: whitespace-before-punctuation
