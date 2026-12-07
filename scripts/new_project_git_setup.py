@@ -48,7 +48,7 @@ def main() -> int:
     if not GIT_EXECUTABLE:
         logger.error("git executable not found in PATH")
         return 1
-    root = pathlib.Path(".").resolve()
+    root = pathlib.Path.cwd()
     pyproject = root / "pyproject.toml"
     origin_file = root / ".bootstrap_origin_url"
 

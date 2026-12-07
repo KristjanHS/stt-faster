@@ -150,8 +150,7 @@ def test_scripts_are_thin_wrappers():
     ]
 
     for script_file in python_files:
-        with open(script_file) as f:
-            content = f.read()
+        content = script_file.read_text()
 
         # Count lines of code (excluding comments, blank lines, imports)
         lines = [
