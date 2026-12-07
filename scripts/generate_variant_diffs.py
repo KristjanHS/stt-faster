@@ -202,7 +202,7 @@ def generate_markdown_report(
     # Full transcriptions
     lines.append("## Full Transcriptions")
     lines.append("")
-    for variant_num in sorted(variant_info.keys()):
+    for variant_num in sorted(variant_info):
         info = variant_info[variant_num]
         text = variant_texts[variant_num]
         lines.append(f"### Variant {variant_num}: {info['description']}")
