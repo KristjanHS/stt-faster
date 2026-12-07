@@ -6,6 +6,7 @@ The legacy system remains untouched and functional.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -24,11 +25,10 @@ from backend.variants.variant import PreprocessStep, Variant
 class TestVariantRegistry:
     """Tests for variant registry functionality."""
 
-    def test_get_builtin_variants_returns_list(self) -> None:
-        """Test that get_builtin_variants returns a list."""
+    def test_get_builtin_variants_returns_active_set(self) -> None:
+        """get_builtin_variants returns exactly the active variants, in registry order."""
         variants = get_builtin_variants()
-        assert isinstance(variants, list)
-        assert len(variants) > 0
+        assert [v.number for v in variants] == [60, 61, 62, 63]
 
     def test_all_variants_have_required_fields(self) -> None:
         """Test that all variants have required fields."""
@@ -78,18 +78,6 @@ class TestVariantRegistry:
             assert isinstance(variant.transcription_config, TranscriptionConfig)
             assert variant.custom_preprocess_runner is None or callable(variant.custom_preprocess_runner)
 
-    def test_variants_with_declarative_steps(self) -> None:
-        """Test that variants with declarative steps are correctly structured."""
-        all_variants = get_all_variants()
-
-        for variant in all_variants:
-            if variant.custom_preprocess_runner is None:
-                # Variants without custom runners should have declarative steps
-                for step in variant.preprocess_steps:
-                    assert isinstance(step, PreprocessStep)
-                    assert step.name
-                    assert isinstance(step.enabled, bool)
-
     def test_get_variant_by_number(self) -> None:
         """Test getting variant by number."""
         all_variants = get_all_variants()
@@ -124,7 +112,7 @@ class TestVariantRegistry:
 
     def test_variant_preprocess_steps_structure(self) -> None:
         """Test that preprocess steps have correct structure for standard variants."""
-        variants = get_builtin_variants()
+        variants = get_all_variants()
         valid_step_types = (
             "ffmpeg",
             "denoise",
@@ -158,46 +146,55 @@ class TestVariantRegistry:
 class TestVariantExecutor:
     """Tests for variant executor functionality."""
 
-    def test_execute_variant_returns_correct_structure(self, tmp_path: Path) -> None:
-        """Test that execute_variant returns results in the expected format."""
-        # Create a minimal variant for testing
-        variant = Variant(
-            name="test_variant",
-            number=99,
-            preprocess_steps=[],
-            transcription_config=create_minimal_config(),
-        )
+    def test_execute_variant_returns_success_result(self, tmp_path: Path) -> None:
+        """execute_variant wraps the transcriber's result in the success envelope."""
+        from backend.variants.executor import execute_variant
 
-        # Create a fake audio file
+        transcript = {"segments": [{"start": 0.0, "end": 1.5, "text": " Tere"}], "duration": 1.5, "language": "et"}
+        variant = get_variant_by_number(1)  # baseline_true_defaults
+        assert variant is not None
         audio_file = tmp_path / "test.wav"
         audio_file.write_bytes(b"fake audio data")
 
-        # Mock the transcription to avoid actual model loading
-        # This test just verifies the structure, not actual execution
-        # We'll use a variant that has no preprocessing to minimize dependencies
+        result = execute_variant(
+            variant=variant,
+            audio_path=str(audio_file),
+            baseline_transcriber=lambda **_: transcript,
+        )
 
-        # Get a real variant that we can test with minimal setup
-        variant = get_variant_by_number(1)  # baseline_true_defaults - simplest variant
-        assert variant is not None
-
-        # Note: This test would require actual model loading, so we'll skip it
-        # in unit tests and test the structure separately
-        # The actual execution is tested in integration tests
-
-    def test_execute_variant_output_format(self) -> None:
-        """Test that execute_variant output format matches expected structure."""
-        # This test validates the expected output format without actually executing
-        expected_keys = {
-            "variant",
-            "variant_number",
-            "status",
-            "elapsed_seconds",
+        elapsed = result.pop("elapsed_seconds")
+        assert result == {
+            "variant": variant.name,
+            "variant_number": 1,
+            "status": "success",
+            "result": transcript,
+            "output_files": {},
         }
+        assert elapsed >= 0.0
 
-        # The output should have these keys
-        # We can't easily test this without mocking the entire transcription pipeline
-        # So we'll verify the structure in integration tests
-        assert expected_keys  # Placeholder assertion
+    def test_execute_variant_writes_output_files(self, tmp_path: Path) -> None:
+        """With an output base path + suffix, execute_variant writes the TXT and JSON outputs."""
+        from backend.run_config import VariantRunContext
+        from backend.variants.executor import execute_variant
+
+        transcript = {"segments": [{"start": 0.0, "end": 1.5, "text": " Tere"}], "duration": 1.5, "language": "et"}
+        variant = get_variant_by_number(1)
+        assert variant is not None
+        audio_file = tmp_path / "test.wav"
+        audio_file.write_bytes(b"fake audio data")
+        context = VariantRunContext(output_base_path=tmp_path / "talk.wav", datetime_suffix="20261207T1200")
+
+        result = execute_variant(
+            variant=variant,
+            audio_path=str(audio_file),
+            context=context,
+            baseline_transcriber=lambda **_: transcript,
+        )
+
+        stem = f"1_{variant.name}_talk_20261207T1200"
+        assert result["output_files"] == {"txt": str(tmp_path / f"{stem}.txt"), "json": str(tmp_path / f"{stem}.json")}
+        assert (tmp_path / f"{stem}.txt").read_text(encoding="utf-8") == "[00:00:00.00 --> 00:00:01.50] Tere\n"
+        assert json.loads((tmp_path / f"{stem}.json").read_text(encoding="utf-8")) == transcript
 
     def test_execute_variant_forwards_diarize_kwargs(self, tmp_path: Path) -> None:
         """execute_variant must forward diarize / num_speakers into the underlying helper."""
@@ -310,34 +307,50 @@ class TestVariantDataStructures:
         assert variant.transcription_config == config
         assert variant.custom_preprocess_runner is None
 
-    def test_variant_with_custom_runner(self) -> None:
-        """Test Variant with custom preprocessing runner."""
+    def test_variant_with_custom_runner(self, tmp_path: Path) -> None:
+        """execute_variant routes preprocessing through the variant's custom runner."""
+        from backend.variants.executor import execute_variant
+        from backend.variants.transcription_presets import create_baseline_config
 
-        def dummy_runner(path: str, config: Any) -> Any:
-            return None
+        runner_calls: list[tuple[str, dict[str, Any]]] = []
+
+        def dummy_runner(path: str, config: Any, **kwargs: Any) -> str:
+            runner_calls.append((path, kwargs))
+            return "preprocessed"
+
+        def fake_baseline(**kwargs: Any) -> dict[str, Any]:
+            return {"preprocessed": kwargs["preprocess_runner"](kwargs["path"], kwargs["preprocess_config"])}
 
         variant = Variant(
             name="custom_variant",
             number=98,
             preprocess_steps=[],
-            transcription_config=create_minimal_config(),
+            transcription_config=create_baseline_config(),
             custom_preprocess_runner=dummy_runner,
         )
-        assert variant.custom_preprocess_runner is not None
-        assert callable(variant.custom_preprocess_runner)
+        audio_file = tmp_path / "clip.wav"
+        audio_file.write_bytes(b"fake audio data")
+
+        result = execute_variant(variant=variant, audio_path=str(audio_file), baseline_transcriber=fake_baseline)
+
+        assert result["result"] == {"preprocessed": "preprocessed"}
+        assert runner_calls == [
+            (
+                str(audio_file),
+                {
+                    "variant_number": 98,
+                    "variant_description": "custom_variant",
+                    "base_name": "clip",
+                    "datetime_suffix": None,
+                    "output_dir": None,
+                    "copy_intermediate": False,
+                },
+            )
+        ]
 
 
 class TestVariantPresets:
     """Tests for variant transcription configs."""
-
-    def test_all_variants_have_transcription_config(self) -> None:
-        """Test that all variants have transcription config."""
-        variants = get_builtin_variants()
-
-        for variant in variants:
-            assert isinstance(variant.transcription_config, TranscriptionConfig), (
-                f"Variant {variant.number} ({variant.name}) must have transcription_config"
-            )
 
     def test_all_variant_configs_are_valid(self) -> None:
         """Test that all variant transcription configs are valid TranscriptionConfig instances.
@@ -452,22 +465,25 @@ class TestVariantPresets:
 class TestVariantCompatibility:
     """Tests to ensure variant system compatibility with legacy expectations."""
 
-    def test_variant_output_keys_match_legacy_format(self) -> None:
-        """Test that variant execution output has keys matching legacy format."""
-        # Expected keys from legacy run_variant() function
-        expected_keys = {
-            "variant",
-            "variant_number",
-            "status",
-            "elapsed_seconds",
-            "result",  # Present on success
-            "error",  # Present on failure
-            "output_files",
-        }
+    def test_variant_output_keys_match_legacy_format(self, tmp_path: Path) -> None:
+        """Success and error envelopes carry the legacy run_variant() keys."""
+        from backend.variants.executor import execute_variant
 
-        # This is validated by checking the executor implementation
-        # The actual format is tested in integration tests
-        assert expected_keys  # Placeholder to document expected structure
+        def failing_baseline(**_: Any) -> dict[str, Any]:
+            raise RuntimeError("model exploded")
+
+        variant = get_variant_by_number(1)
+        assert variant is not None
+        audio_file = tmp_path / "test.wav"
+        audio_file.write_bytes(b"fake audio data")
+        common = {"variant", "variant_number", "status", "elapsed_seconds", "output_files"}
+
+        ok = execute_variant(variant=variant, audio_path=str(audio_file), baseline_transcriber=lambda **_: {})
+        failed = execute_variant(variant=variant, audio_path=str(audio_file), baseline_transcriber=failing_baseline)
+
+        assert set(ok) == common | {"result"}
+        assert set(failed) == common | {"error"}
+        assert (failed["status"], failed["error"], failed["output_files"]) == ("error", "model exploded", {})
 
     def test_variant_names_are_consistent(self) -> None:
         """Test that variant names are consistent across lookups."""
