@@ -1,7 +1,9 @@
 # stt-faster — AI-debt sweep 2026-11-12
 
-Status: OPEN — rulings below are PROPOSED, not yet ratified (see "Open rulings").
+Status: OPEN — rulings R1–R13 ratified. Runs after `2026-12-07-transcribe-autopilot.md` ships.
+[USER DECIDED 2026-12-07]: run order — autopilot plan first, this sweep second.
 Census: `docs/plans/2026-11-12-ai-debt-sweep.census.json` @ `65611a2`; prior: none.
+[USER DECIDED 2026-12-07]: the census JSON is local-only (`.git/info/exclude`) — never `git add` it.
 Baseline gate at census time: `make unit` 442 passed / 1 skipped, `ruff check .` clean, `make pyright` 0 errors.
 `<skill>` = `~/.claude/skills/ai-debt-sweep`. Gates ("autofix gate", "refactor gate") are defined in
 `<skill>/references/plan-template.md`; guard shapes in `<skill>/references/guards.md`.
@@ -30,13 +32,11 @@ transcribes twice); collapsing the `_handle_*` adapters in `backend/variants/ste
 
 ## Open rulings
 
-No ask round was run in session 1. Before executing a stage, ratify or change the "Ruling" column for its row.
-Behaviour-changing rows that most need a decision: R3 (rewriting tests), R6 (public seam shape), R8 (which clone
-families), R9 (dependency pins), R10 (clone guard needs Node in the dev loop).
+[USER DECIDED 2026-12-07]: ratify all R1–R13 as written; R10 = pre-push hook. None open.
 
 ## Rulings
 
-| # | Class | Default policy | Ruling (PROPOSED) | Scope / exemptions |
+| # | Class | Default policy | Ruling (RATIFIED 2026-12-07) | Scope / exemptions |
 |---|---|---|---|---|
 | R1 | deprecated-api | judge+ask | fix all, promote `UP017` + `UP035` | all linted dirs; 15/15 judged safe on 3.12 |
 | R2 | misplaced-defensiveness | judge+ask | fix the 5 sites | `tests/unit/test_variants.py:365-381` only; exempt `tests/unit/test_setup_gui.py:1296` (wrong annotation, see H6) |
@@ -46,7 +46,7 @@ families), R9 (dependency pins), R10 (clone guard needs Node in the dev loop).
 | R6 | protected-member-access | judge+ask | narrow scope | `backend/` (12 sites) + `tests/unit/test_run_log.py` (4); exempt `tests/unit/test_setup_gui.py` and `tests/unit/test_gui.py` (unbound Tk callbacks driven on fakes, behaviour asserted) |
 | R7 | speculative-generality | engine | collapse `StepRegistry` | 1 site |
 | R8 | copy-paste-clones | engine | narrow scope: judged families A, B1, C, D, F + `run_log` loop; family E (tests) included | exempt docstring `Args` blocks, signature lists, test arrange boilerplate, the deliberate `backend/gui.py` ↔ `installer/setup_gui.py` mirror |
-| R9 | unused-deps | autofix | remove the 11 judged-unused pins | keep `click`, `hf-xet`, `onnxruntime`, `nvidia-cublas-cu12`, `nvidia-cudnn-cu12`, `torchaudio` (both extras) |
+| R9 | unused-deps | autofix | remove the 11 judged-unused pins; re-add only a pin whose removal moves a resolved version | keep `click`, `hf-xet`, `onnxruntime`, `nvidia-cublas-cu12`, `nvidia-cudnn-cu12`, `torchaudio` (both extras) |
 | R10 | copy-paste-clones guard | tool gate | `make clones` (jscpd via `npx`) wired into pre-push only | no CI step; needs Node on the dev machine (present: v22) |
 | R11 | debug-leftovers | autofix | fix, promote `ERA001` | 1 site |
 | R12 | legacy-idioms | autofix | fix all, promote `UP` | 15/15 judged safe |
@@ -283,7 +283,8 @@ each later slice deletes one entry.
 - Sites: `backend/components.py:22` (`TYPE_CHECKING` import that exists only for `processor_ref`)
 - Op: `rewrite` — `FileProcessor` takes an immutable settings value object instead of the processor; the six proxy
   properties (incl. `components.py:573`, `:585`) go away
-- Fix: LLM text edit; ratify the settings object's fields under R6 before starting
+- Fix: LLM text edit
+- [USER DECIDED 2026-12-07]: settings object = frozen dataclass whose fields are exactly the six proxy properties' values
 - Guard: remove the last allowlist entry (allowlist is now empty and deleted)
 - Gate: refactor gate
 - Done when: `backend/components.py` has no import of `backend.processor`, guard has no allowlist, suite green
@@ -294,7 +295,8 @@ each later slice deletes one entry.
 
 - Sites: `backend/cli/transcription_commands.py:349-351` (writes `_output_base_dir`, `_variant_number`, and a third
   private field on the processor); tests `tests/unit/test_transcribe_processor.py:635`, `:709` do the same
-- Op: `extract` — public `TranscriptionProcessor.set_variant_output(run_folder, number, name)` (or constructor fields)
+- Op: `extract` — public `TranscriptionProcessor.set_variant_output(run_folder, number, name)`
+- [USER DECIDED 2026-12-07]: public method, not constructor fields
 - Fix: LLM text edit
 - Guard: none yet (lands in 6.4)
 - Gate: refactor gate; surface check expects exactly one new public method
@@ -422,8 +424,8 @@ Guard for the whole stage (R10): `make clones` = `npx --yes jscpd@5.4.2 backend 
   `pyyaml`, `shellingham`, `sympy` (all arrived in the first commit as a requirements freeze; nothing imports them;
   the `sympy` coexistence comment near `pyproject.toml:34` is stale since torch moved to the extras)
 - Op: autofix (manifest + lockfile)
-- Fix: delete the 11 lines, `uv lock`, `make export-reqs`; diff `uv.lock` and stop if any resolved version moves
-  (the pins should already be satisfied transitively)
+- Fix: delete the 11 lines, `uv lock`, `make export-reqs`; diff `uv.lock`
+- [USER DECIDED 2026-12-07]: a pin whose removal moves a resolved version is re-added (+ `DEP002` ignore); drop the rest, list them in the commit
 - Guard: tool gate — a `make deptry` target (`uvx deptry==0.25.1 .`) with `DEP002` per-rule ignores for the seven
   deliberate runtime pins (R9), called from `make pre-commit`. Repair `[tool.deptry]` in the same commit: it still
   reads `requirements_files = ["requirements.txt"]` and lists `frontend` as first-party; must-fail demo in the
@@ -467,9 +469,20 @@ Guard for the whole stage (R10): `make clones` = `npx --yes jscpd@5.4.2 backend 
 - Gate: autofix gate
 - Done when: `ruff check .` clean with `UP` selected, suite green
 
-## Stage 12 — Verify + review
+## Stage 12 — judged hints
+
+[USER DECIDED 2026-12-07]: execute the hints, one commit per hint, refactor gate each. Fix column applies except:
+- H1: log a WARNING naming the variable and rejected value, keep the default (no raise).
+- H5: fail the test instead of the `-e` fallback.
+- H7: skip (resolves only with the deferred core unification).
+- H16: `git mv` to `docs/plans/archive/` only after grepping its findings are covered elsewhere; else leave it.
+- H18: keep `scripts/variant_checks/` (`make verify-variants` uses it); bring it under ruff, replace `mock.patch` with injection.
+- H20: leave as is (`make` target still calls the script).
+
+## Stage 13 — Verify + review
 
 1. `python3 <skill>/scripts/census.py . --since docs/plans/2026-11-12-ai-debt-sweep.census.json` → each fixed class
    shows count down, no new keys. (The census took ~20 minutes here; the `simplifier` adapter is 8 of them.)
+   [USER DECIDED 2026-12-07]: new keys in autopilot files (`scripts/transcribe_manager.py` autopilot code, its tests) are accepted.
 2. `pytest tests/unit tests/integration -q --no-cov`, `make pyright`, `ruff check .`, `make pre-commit`.
 3. Dispatch `code-reviewer` over `65611a2..HEAD`.
