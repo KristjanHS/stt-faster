@@ -26,5 +26,7 @@
     "reportUnusedVariable": "warning",
     "reportUndefinedVariable": "error",
     "reportUnknownMemberType": "warning",
+    "reportUnnecessaryComparison": "error",
+    "reportUnnecessaryIsInstance": "error",
     "useLibraryCodeForTypes": true
 }

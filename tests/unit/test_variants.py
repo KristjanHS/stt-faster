@@ -361,25 +361,11 @@ class TestVariantPresets:
                 f"Variant {variant.number}: task must be 'transcribe' or 'translate'"
             )
 
-            # Verify optional fields have correct types if present
-            if hasattr(config, "chunk_length") and config.chunk_length is not None:
-                assert isinstance(config.chunk_length, int), f"Variant {variant.number}: chunk_length must be int"
-                assert config.chunk_length > 0, f"Variant {variant.number}: chunk_length must be positive"
-
-            if hasattr(config, "patience") and config.patience is not None:
-                assert isinstance(config.patience, (int, float)), f"Variant {variant.number}: patience must be numeric"
-                assert config.patience > 0, f"Variant {variant.number}: patience must be positive"
-
-            if hasattr(config, "no_speech_threshold") and config.no_speech_threshold is not None:
-                assert isinstance(config.no_speech_threshold, (int, float)), (
-                    f"Variant {variant.number}: no_speech_threshold must be numeric"
-                )
-
-            if hasattr(config, "vad_filter") and config.vad_filter is not None:
-                assert isinstance(config.vad_filter, bool), f"Variant {variant.number}: vad_filter must be bool"
-
-            if hasattr(config, "vad_parameters") and config.vad_parameters is not None:
-                assert isinstance(config.vad_parameters, dict), f"Variant {variant.number}: vad_parameters must be dict"
+            assert config.chunk_length > 0, f"Variant {variant.number}: chunk_length must be positive"
+            assert config.patience > 0, f"Variant {variant.number}: patience must be positive"
+            assert 0.0 <= config.no_speech_threshold <= 1.0, (
+                f"Variant {variant.number}: no_speech_threshold must be a probability"
+            )
 
     def test_minimal_config_variants(self) -> None:
         """Test that variants with minimal config are correctly identified."""
