@@ -1,6 +1,9 @@
 # stt-faster — AI-debt sweep 2026-11-12
 
-Status: OPEN — Stages 1–7 shipped (`76f362e`..`ac928be`; 5.2+5.3 and 5.4+6.1 each landed as one commit); next Stage 8.1.
+Status: OPEN — Stages 1–8 shipped (`76f362e`..`b13aaae`; 5.2+5.3 and 5.4+6.1 each landed as one commit); next Stage 9.1.
+Stage 8 guard NOT committed: `make clones`/`clones-baseline` + pre-push wiring + `.jscpd-baseline.json` sit in the
+working tree; committing needs `\.jscpd-baseline\.json$|` in the detect-secrets `exclude` of `.pre-commit-config.yaml`
+(edit permission-gated). Regenerate the baseline (`make clones-baseline`, 17 clones after 8.6) before committing.
 [USER DECIDED 2026-12-07]: run order — autopilot plan first, this sweep second.
 Census: `docs/plans/2026-11-12-ai-debt-sweep.census.json` @ `65611a2`; prior: none.
 [USER DECIDED 2026-12-07]: the census JSON is local-only (`.git/info/exclude`) — never `git add` it.
@@ -350,10 +353,8 @@ each later slice deletes one entry.
 
 ## Stage 8 — copy-paste-clones (tier 6)
 
-Guard for the whole stage (R10): `make clones` = `npx --yes jscpd@5.4.2 backend scripts --min-tokens 50
---baseline-from-ref <stage base> --fail-on-new-clones 0` with the census ignore list (flags per
-`<skill>/references/tools-multi.md` §jscpd guard — confirm them against `jscpd --help` at that pin), called from
-`scripts/git-hooks/pre-push`. Added in 8.1.
+Guard for the whole stage (R10): `make clones` fails on a clone absent from the committed `.jscpd-baseline.json`;
+"baseline moves down" = `make clones-baseline` drops fingerprints, committed with the slice. Wired into pre-push in 8.1.
 
 ### Stage 8.1 — family B1: segment collectors in `backend/transcribe.py` ↔ `backend/variants/executor.py`
 
