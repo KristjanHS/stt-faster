@@ -18,7 +18,7 @@ import zipfile
 from collections.abc import Callable
 from email.message import Message
 from pathlib import Path
-from types import SimpleNamespace
+from types import EllipsisType, SimpleNamespace
 from typing import Any, cast
 
 import pytest
@@ -1291,7 +1291,7 @@ HF_BAR_LINES = [
 
 
 @pytest.mark.parametrize(("line", "fraction", "text"), HF_BAR_LINES)
-def test_download_progress_reads_hf_byte_bar(line: str, fraction: float | None, text: str) -> None:
+def test_download_progress_reads_hf_byte_bar(line: str, fraction: float | EllipsisType | None, text: str) -> None:
     parsed = download_progress(line)
     if fraction is ...:
         assert parsed is None
