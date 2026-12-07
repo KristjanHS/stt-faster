@@ -1,6 +1,6 @@
 # stt-faster — AI-debt sweep 2026-11-12
 
-Status: OPEN — rulings R1–R13 ratified. Runs after `2026-12-07-transcribe-autopilot.md` ships.
+Status: OPEN — rulings R1–R13 ratified. Autopilot (`archive/2026-12-07-transcribe-autopilot.md`) shipped first, 2026-12-07.
 [USER DECIDED 2026-12-07]: run order — autopilot plan first, this sweep second.
 Census: `docs/plans/2026-11-12-ai-debt-sweep.census.json` @ `65611a2`; prior: none.
 [USER DECIDED 2026-12-07]: the census JSON is local-only (`.git/info/exclude`) — never `git add` it.
