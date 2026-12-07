@@ -21,17 +21,17 @@ def log(log_path: Path) -> JsonlRunLog:
     return JsonlRunLog(log_path)
 
 
-class TestNextId:
-    def test_missing_file_returns_one(self, log: JsonlRunLog) -> None:
-        assert log._next_id() == 1
+class TestAssignedId:
+    def test_missing_file_assigns_one(self, log: JsonlRunLog) -> None:
+        assert log.append({}) == 1
 
-    def test_empty_file_returns_one(self, log: JsonlRunLog, log_path: Path) -> None:
+    def test_empty_file_assigns_one(self, log: JsonlRunLog, log_path: Path) -> None:
         log_path.touch()
-        assert log._next_id() == 1
+        assert log.append({}) == 1
 
-    def test_existing_records_returns_max_plus_one(self, log: JsonlRunLog, log_path: Path) -> None:
+    def test_existing_records_assign_max_plus_one(self, log: JsonlRunLog, log_path: Path) -> None:
         log_path.write_text('{"id":1}\n{"id":7}\n{"id":3}\n', encoding="utf-8")
-        assert log._next_id() == 8
+        assert log.append({}) == 8
 
 
 class TestAppend:
@@ -103,14 +103,8 @@ class TestMalformedTolerance:
         # Inject a malformed line between valid ones.
         with log_path.open("a", encoding="utf-8") as f:
             f.write("not json\n")
-        log.append({"n": 4})
+        assert log.append({"n": 4}) == 3
 
-        # _next_id should be 5 (after the 4th valid append's id=4, since the
-        # malformed line was inserted *after* ids 1 and 2 but before the 3rd
-        # valid append got id=3 ... wait: the 3rd append happened AFTER the
-        # malformed line, and _next_id ignores it, so assigned id was 3).
-        # Total valid records on disk: 3. Tail should return 3.
-        assert log._next_id() == 4
         records = log.tail(10)
         assert len(records) == 3
         assert [r["n"] for r in records] == [1, 2, 4]
