@@ -164,11 +164,11 @@ def run_docker_with_env(
     if sensitive_vars:
         # Never fall back to -e flags: that would put secrets on the docker argv
         try:
-            with tempfile.NamedTemporaryFile(mode="w", delete=False, suffix=".env") as env_file:
+            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", delete=False, suffix=".env") as env_file:
                 env_file_path = Path(env_file.name)
                 for key, value in sensitive_vars.items():
                     env_file.write(f"{key}={value}\n")
-        except OSError as e:
+        except Exception as e:
             if env_file_path is not None:
                 env_file_path.unlink(missing_ok=True)
             pytest.fail(f"Failed to write env file for sensitive variables: {e}")
