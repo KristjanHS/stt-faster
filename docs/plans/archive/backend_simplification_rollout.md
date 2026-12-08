@@ -1,6 +1,6 @@
 # Backend Simplification Rollout
 
-**Source**: `docs/analysis/simplification_audit.md` (May 2026, pressure-tested 2026-05-19).
+**Source**: `docs/plans/archive/simplification_audit.md` (May 2026, pressure-tested 2026-05-19).
 **Status**: design — no stages shipped.
 **Scope**: `backend/` simplification + targeted cross-cutting cleanups surfaced by the pressure-test pass (Priority 6 in the audit).
 

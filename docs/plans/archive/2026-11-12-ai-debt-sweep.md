@@ -1,8 +1,6 @@
 # stt-faster — AI-debt sweep 2026-11-12
 
-Status: OPEN — Stages 1–13 shipped (`76f362e`..`87d072f`); only the Stage 8 guard commit remains.
-[USER DECIDED 2026-12-08]: detect-secrets exclude edit done in session; next: `make clones-baseline`, commit
-the guard (`.pre-commit-config.yaml`, Makefile, pre-push, `.jscpd-baseline.json`), then H16, then archive.
+Status: ✅ SHIPPED — Stages 1–13 (`76f362e`..`87d072f`) + Stage 8 guard (`b8a8b74`); H16 archived the audit.
 [USER DECIDED 2026-12-07]: run order — autopilot plan first, this sweep second.
 Census: `docs/plans/2026-11-12-ai-debt-sweep.census.json` @ `65611a2`; prior: none.
 [USER DECIDED 2026-12-07]: the census JSON is local-only (`.git/info/exclude`) — never `git add` it.
@@ -481,6 +479,7 @@ Guard for the whole stage (R10): `make clones` fails on a clone absent from the 
 - H20: leave as is (`make` target still calls the script).
 - Outcome: H15 no-op (cite gone since `87ee1b6`).
 - [USER DECIDED 2026-12-08]: H16 runs as ruled above; user lifts the `Read(./docs/analysis/**)` deny. Still denied ⇒ leave file, close H16.
+- Outcome: H16 archived — every audit item maps to the shipped (archived) backend simplification rollout Stages A–F; 6.4–6.6 informational.
 
 ## Stage 13 — Verify + review
 
