@@ -38,7 +38,6 @@ LOCK_PATH = Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp") / "stt-autopilot.l
 STAGE_DIR = ".autopilot"
 SAMPLE_RATE = 16_000
 SHORT_WAV_SECONDS = 90.0
-REVIEW_PROB = 0.7
 ROUTE_CODE_KEYS = {"et": "et_codes", "en-ja": "en_ja_codes"}
 
 
@@ -446,7 +445,7 @@ def _detect(cfg: AutopilotConfig, wav: Path, detector: Detector) -> Decision | s
     for r in results:
         LOGGER.info("  %s  slice @%6.0fs  %s %.2f", wav.name, r.start, r.lang, r.prob)
     decision = decide(results, cfg.code_routes, tuple(cfg.routes), cfg.min_prob)
-    flag = "  [REVIEW]" if decision.both or decision.prob < REVIEW_PROB else ""
+    flag = "  [REVIEW]" if decision.both else ""  # a 2/3 slice majority is trusted as is
     LOGGER.info("%s → %s (top: %s %.2f)%s", wav.name, " + ".join(decision.routes), decision.lang, decision.prob, flag)
     return decision
 
