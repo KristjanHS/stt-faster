@@ -25,7 +25,7 @@ from backend.progress import (
 )
 from backend.run_config import RunConfig
 from backend.run_log import JsonlRunLog
-from backend.services.factory import ServiceFactory
+from backend.services.factory import create_file_mover, create_output_writer
 from backend.services.interfaces import TranscriptionRequest, TranscriptionResult
 from installer import setup_gui
 from backend import gui
@@ -515,8 +515,8 @@ def test_diarization_failure_parses_the_real_per_file_failure_log(
     processor = TranscriptionProcessor(
         transcription_service=_DiarizationFailingService(),
         run_log=JsonlRunLog(tmp_path / "runs.jsonl"),
-        file_mover=ServiceFactory.create_file_mover(),
-        output_writer=ServiceFactory.create_output_writer(),
+        file_mover=create_file_mover(),
+        output_writer=create_output_writer(),
         run_config=RunConfig.from_env_and_variant(audio.parent, None),
         disable_file_moving=True,
     )

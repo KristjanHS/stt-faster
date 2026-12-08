@@ -183,8 +183,8 @@ def test_process_file_failure(
         processor = TranscriptionProcessor(
             transcription_service=mock_transcription_service,
             run_log=_make_run_log(temp_folder),
-            file_mover=ServiceFactory.create_file_mover(),
-            output_writer=ServiceFactory.create_output_writer(),
+            file_mover=create_file_mover(),
+            output_writer=create_output_writer(),
             run_config=run_config,
         )
         result = processor.process_file(str(audio_file))
@@ -209,8 +209,8 @@ def test_process_file_failure(temp_folder):
     processor = TranscriptionProcessor(
         transcription_service=mock_transcription_service,
         run_log=_make_run_log(temp_folder),
-        file_mover=ServiceFactory.create_file_mover(),
-        output_writer=ServiceFactory.create_output_writer(),
+        file_mover=create_file_mover(),
+        output_writer=create_output_writer(),
         run_config=RunConfig.from_env_and_variant(temp_folder, None),
     )
     result = processor.process_file(str(audio_file))

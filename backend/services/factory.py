@@ -21,71 +21,67 @@ if TYPE_CHECKING:
     from backend.variants.variant import Variant
 
 
-class ServiceFactory:
-    """Factory for creating service instances."""
+def create_transcription_service(
+    preprocess_config: PreprocessConfig | None = None,
+    preprocess_runner: Callable[[str, PreprocessConfig], PreprocessResult] | None = None,
+    transcription_config: TranscriptionConfig | None = None,
+    variant: "Variant | None" = None,
+    preset: str = "et-large",
+    language: str | None = None,
+    output_format: str = "txt",
+    diarize: bool = True,
+    num_speakers: int = 2,
+    model_picker: Callable[[str], Any] | None = None,
+) -> TranscriptionService:
+    """Create transcription service with default implementations.
 
-    @staticmethod
-    def create_transcription_service(
-        preprocess_config: PreprocessConfig | None = None,
-        preprocess_runner: Callable[[str, PreprocessConfig], PreprocessResult] | None = None,
-        transcription_config: TranscriptionConfig | None = None,
-        variant: "Variant | None" = None,
-        preset: str = "et-large",
-        language: str | None = None,
-        output_format: str = "txt",
-        diarize: bool = True,
-        num_speakers: int = 2,
-        model_picker: Callable[[str], Any] | None = None,
-    ) -> TranscriptionService:
-        """Create transcription service with default implementations.
-
-        ``model_picker`` overrides :func:`backend.transcribe.pick_model` (test
-        seam); ``None`` = the real loader.
-        """
-        if variant is not None:
-            # Create variant-aware service
-            return VariantTranscriptionService(
-                variant=variant,
-                preset=preset,
-                language=language,
-                output_format=output_format,
-                diarize=diarize,
-                num_speakers=num_speakers,
-                model_picker=model_picker,
-            )
-
-        # Create standard service with defaults
-        if preprocess_config is None:
-            preprocess_config = PreprocessConfig.from_env()
-        if preprocess_runner is None:
-            preprocess_runner = preprocess_audio
-        if transcription_config is None:
-            transcription_config = TranscriptionConfig.from_env()
-
-        return WhisperTranscriptionService(
-            preprocess_config=preprocess_config,
-            preprocess_runner=preprocess_runner,
-            transcription_config=transcription_config,
+    ``model_picker`` overrides :func:`backend.transcribe.pick_model` (test
+    seam); ``None`` = the real loader.
+    """
+    if variant is not None:
+        # Create variant-aware service
+        return VariantTranscriptionService(
+            variant=variant,
+            preset=preset,
+            language=language,
+            output_format=output_format,
             diarize=diarize,
             num_speakers=num_speakers,
             model_picker=model_picker,
         )
 
-    @staticmethod
-    def create_run_log(path: str | Path | None = None) -> JsonlRunLog:
-        """Create the append-only JSONL run log.
+    # Create standard service with defaults
+    if preprocess_config is None:
+        preprocess_config = PreprocessConfig.from_env()
+    if preprocess_runner is None:
+        preprocess_runner = preprocess_audio
+    if transcription_config is None:
+        transcription_config = TranscriptionConfig.from_env()
 
-        When ``path`` is ``None``, falls back to
-        :func:`backend.config.get_default_run_log_path` (XDG-compliant).
-        """
-        return JsonlRunLog(path)
+    return WhisperTranscriptionService(
+        preprocess_config=preprocess_config,
+        preprocess_runner=preprocess_runner,
+        transcription_config=transcription_config,
+        diarize=diarize,
+        num_speakers=num_speakers,
+        model_picker=model_picker,
+    )
 
-    @staticmethod
-    def create_file_mover() -> FileMover:
-        """Create file mover with default implementation."""
-        return ShutilFileMover()
 
-    @staticmethod
-    def create_output_writer(*, include_timestamps: bool = True) -> OutputWriter:
-        """Create output writer with default implementation."""
-        return JsonOutputWriter(include_timestamps=include_timestamps)
+def create_run_log(path: str | Path | None = None) -> JsonlRunLog:
+    """Create the append-only JSONL run log.
+
+    When ``path`` is ``None``, falls back to
+    :func:`backend.config.get_default_run_log_path` (XDG-compliant).
+    """
+    return JsonlRunLog(path)
+
+
+def create_file_mover() -> FileMover:
+    """Create file mover with default implementation."""
+    return ShutilFileMover()
+
+
+def create_output_writer(*, include_timestamps: bool = True) -> OutputWriter:
+    """Create output writer with default implementation."""
+    return JsonOutputWriter(include_timestamps=include_timestamps)

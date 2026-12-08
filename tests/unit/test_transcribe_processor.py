@@ -11,7 +11,7 @@ from backend.preprocess.io import AudioInfo
 from backend.processor import TranscriptionProcessor, probe_duration
 from backend.run_config import RunConfig
 from backend.run_log import JsonlRunLog
-from backend.services.factory import ServiceFactory
+from backend.services.factory import create_file_mover, create_output_writer, create_transcription_service
 from backend.services.interfaces import TranscriptionResult
 from backend.transcribe import TranscriptionMetrics
 
@@ -36,15 +36,15 @@ def _create_test_processor(
     run_config.language = language
     run_config.output_format = output_format
 
-    transcription_service = ServiceFactory.create_transcription_service(
+    transcription_service = create_transcription_service(
         variant=variant,
         preset=preset,
         language=language,
         output_format=output_format,
     )
     run_log = _make_run_log(temp_folder)
-    file_mover = ServiceFactory.create_file_mover()
-    output_writer = ServiceFactory.create_output_writer()
+    file_mover = create_file_mover()
+    output_writer = create_output_writer()
 
     return TranscriptionProcessor(
         transcription_service=transcription_service,
@@ -227,8 +227,8 @@ def test_process_file_success(
     processor = TranscriptionProcessor(
         transcription_service=mock_transcription_service,
         run_log=_make_run_log(temp_folder),
-        file_mover=ServiceFactory.create_file_mover(),
-        output_writer=ServiceFactory.create_output_writer(),
+        file_mover=create_file_mover(),
+        output_writer=create_output_writer(),
         run_config=run_config,
     )
     result = processor.process_file(str(audio_file))
@@ -274,8 +274,8 @@ def test_process_file_failure(
         processor = TranscriptionProcessor(
             transcription_service=mock_transcription_service,
             run_log=_make_run_log(temp_folder),
-            file_mover=ServiceFactory.create_file_mover(),
-            output_writer=ServiceFactory.create_output_writer(),
+            file_mover=create_file_mover(),
+            output_writer=create_output_writer(),
             run_config=run_config,
         )
         result = processor.process_file(str(audio_file))
@@ -371,8 +371,8 @@ def test_process_all_files(
     processor = TranscriptionProcessor(
         transcription_service=mock_transcription_service,
         run_log=_make_run_log(temp_folder),
-        file_mover=ServiceFactory.create_file_mover(),
-        output_writer=ServiceFactory.create_output_writer(),
+        file_mover=create_file_mover(),
+        output_writer=create_output_writer(),
         run_config=run_config,
     )
     lines: list[str] = []
@@ -455,8 +455,8 @@ def test_process_folder(
     processor = TranscriptionProcessor(
         transcription_service=mock_transcription_service,
         run_log=run_log,
-        file_mover=ServiceFactory.create_file_mover(),
-        output_writer=ServiceFactory.create_output_writer(),
+        file_mover=create_file_mover(),
+        output_writer=create_output_writer(),
         run_config=run_config,
     )
     results = processor.process_folder()
@@ -543,7 +543,7 @@ def test_process_file_move_failure_keeps_pending_status(
             transcription_service=mock_transcription_service,
             run_log=_make_run_log(temp_folder),
             file_mover=mock_file_mover,
-            output_writer=ServiceFactory.create_output_writer(),
+            output_writer=create_output_writer(),
             run_config=run_config,
         )
         result = processor.process_file(str(audio_file))
@@ -627,8 +627,8 @@ def test_process_file_preserves_subdirectory_structure_with_output_base_dir(
     processor = TranscriptionProcessor(
         transcription_service=mock_transcription_service,
         run_log=_make_run_log(temp_folder),
-        file_mover=ServiceFactory.create_file_mover(),
-        output_writer=ServiceFactory.create_output_writer(),
+        file_mover=create_file_mover(),
+        output_writer=create_output_writer(),
         run_config=run_config,
         disable_file_moving=True,
     )
@@ -701,8 +701,8 @@ def test_process_file_root_level_file_with_output_base_dir(
     processor = TranscriptionProcessor(
         transcription_service=mock_transcription_service,
         run_log=_make_run_log(temp_folder),
-        file_mover=ServiceFactory.create_file_mover(),
-        output_writer=ServiceFactory.create_output_writer(),
+        file_mover=create_file_mover(),
+        output_writer=create_output_writer(),
         run_config=run_config,
         disable_file_moving=True,
     )

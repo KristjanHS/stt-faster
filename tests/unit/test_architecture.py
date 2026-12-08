@@ -201,4 +201,4 @@ def _static_only_classes(package_dir: Path) -> list[str]:
 def test_backend_has_no_static_only_namespace_classes():
     """A class of only class/static methods is a module in disguise: use module-level functions."""
     found = _static_only_classes(_REPO_ROOT / "backend")
-    assert [f for f in found if not f.endswith(" ServiceFactory")] == []
+    assert found == []

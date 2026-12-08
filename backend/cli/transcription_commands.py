@@ -27,7 +27,12 @@ from backend.config import setup_logging
 from backend.processor import TranscriptionProcessor
 from backend.run_config import RunConfig
 from backend.transcribe import candidate_languages
-from backend.services.factory import ServiceFactory
+from backend.services.factory import (
+    create_file_mover,
+    create_output_writer,
+    create_run_log,
+    create_transcription_service,
+)
 from backend.variants.registry import get_variant_by_number
 from backend.variants.variant import Variant
 
@@ -253,7 +258,7 @@ def _process_single_variant(
         run_config.num_speakers = args.num_speakers
 
         # Create services using factory
-        transcription_service = ServiceFactory.create_transcription_service(
+        transcription_service = create_transcription_service(
             variant=variant,
             preset=args.preset,
             language=args.language,
@@ -262,9 +267,9 @@ def _process_single_variant(
             num_speakers=args.num_speakers,
             model_picker=model_picker,
         )
-        run_log = ServiceFactory.create_run_log(run_log_path)
-        file_mover = ServiceFactory.create_file_mover()
-        output_writer = ServiceFactory.create_output_writer(include_timestamps=getattr(args, "timestamps", True))
+        run_log = create_run_log(run_log_path)
+        file_mover = create_file_mover()
+        output_writer = create_output_writer(include_timestamps=getattr(args, "timestamps", True))
 
         processor = TranscriptionProcessor(
             transcription_service=transcription_service,
@@ -321,7 +326,7 @@ def _run_single_variant(
         run_config.diarize = args.diarize
         run_config.num_speakers = args.num_speakers
 
-        transcription_service = ServiceFactory.create_transcription_service(
+        transcription_service = create_transcription_service(
             variant=variant,
             preset=args.preset,
             language=args.language,
@@ -330,9 +335,9 @@ def _run_single_variant(
             num_speakers=args.num_speakers,
             model_picker=model_picker,
         )
-        run_log = ServiceFactory.create_run_log(run_log_path)
-        file_mover = ServiceFactory.create_file_mover()
-        output_writer = ServiceFactory.create_output_writer(include_timestamps=getattr(args, "timestamps", True))
+        run_log = create_run_log(run_log_path)
+        file_mover = create_file_mover()
+        output_writer = create_output_writer(include_timestamps=getattr(args, "timestamps", True))
 
         processor = TranscriptionProcessor(
             transcription_service=transcription_service,
