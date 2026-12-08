@@ -9,7 +9,7 @@ source .venv/bin/activate
 
 # to Install:
 pip install -U hf_xet huggingface_hub faster-whisper
-pip install --force-reinstall ctranslate2==4.4.0
+uv sync --reinstall-package ctranslate2
 sudo apt-get update
 sudo apt-get -y install cudnn9-cuda-13
 
