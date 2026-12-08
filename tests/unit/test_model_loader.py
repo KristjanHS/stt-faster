@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from backend.model_config import ModelConfig
-from backend.exceptions import GpuRequiredError
+from backend.exceptions import GpuRequiredError, ModelLoadError
 from backend.model_loader import DeviceSelector, ModelLoader, TorchBuild
 
 pytestmark = pytest.mark.skipif(bool(os.getenv("STT_DEVICE")), reason="STT_DEVICE overrides preset selection")
@@ -57,10 +57,11 @@ def test_require_gpu_refuses_a_cpu_selection_without_loading() -> None:
     assert calls == []
 
 
-def test_require_gpu_refuses_the_cpu_fallback_after_a_gpu_failure() -> None:
+def test_require_gpu_fails_the_file_instead_of_the_cpu_fallback_after_a_gpu_failure() -> None:
     calls: list[str] = []
-    with pytest.raises(GpuRequiredError, match="GPU load failed: CUDA failed"):
+    with pytest.raises(ModelLoadError, match="CPU fallback refused: CUDA failed") as info:
         _loader("cuda", calls, require_gpu=True, gpu_fails=True).load("m", CUDA_PRESET)
+    assert not isinstance(info.value, GpuRequiredError)  # per-file failure, not a pass stop
     assert calls == ["cuda"]
 
 

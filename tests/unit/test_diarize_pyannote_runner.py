@@ -320,9 +320,7 @@ class TestRunPyannoteDevice:
         assert pipeline.devices == ["cpu"]  # pipeline construction only: no CPU inference ran
 
     def test_require_gpu_gpu_failure_raises_instead_of_cpu_retry(self, tmp_path: Path) -> None:
-        from backend.exceptions import GpuRequiredError
-
         pipeline = _FakePipeline(fail_on="cuda")
-        with pytest.raises(GpuRequiredError, match="GPU diarization failed"):
+        with pytest.raises(DiarizationRuntimeError, match="CPU retry refused"):
             self._run(tmp_path, pipeline, {"STT_REQUIRE_GPU": "1"}, cuda=True)
         assert pipeline.devices == ["cpu", "cuda"]

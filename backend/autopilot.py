@@ -25,7 +25,7 @@ from math import ceil
 import numpy as np
 
 from backend.components import FAILED_FOLDER_NAME, PROCESSED_FOLDER_NAME
-from backend.exceptions import GPU_REQUIRED_MARKER, REQUIRE_GPU_ENV, GpuRequiredError, gpu_required
+from backend.exceptions import GPU_REQUIRED_MARKER, REQUIRE_GPU_ENV, GpuRequiredError
 from backend.preprocess.io import inspect_audio
 
 LOGGER = logging.getLogger(__name__)
@@ -146,8 +146,9 @@ Detector = Callable[[Path], list[SliceResult]]
 class WhisperScorer:
     """Unrestricted Whisper LID; the model loads on first use and is reused across slices."""
 
-    def __init__(self, model_name: str) -> None:
+    def __init__(self, model_name: str, select: Callable[[Any], tuple[str, str]] | None = None) -> None:
         self._model_name = model_name
+        self._select = select
         self._model: Any = None
 
     def load(self) -> None:
@@ -157,9 +158,9 @@ class WhisperScorer:
             from backend.model_config import ModelConfig
             from backend.model_loader import DeviceSelector
 
-            device, compute = DeviceSelector().select(ModelConfig(model_id=self._model_name))
+            device, compute = (self._select or DeviceSelector().select)(ModelConfig(model_id=self._model_name))
             LOGGER.info("Loading LID model %s on %s (%s)", self._model_name, device, compute)
-            if device != "cuda" and gpu_required():
+            if device != "cuda":
                 raise GpuRequiredError(f"LID model {self._model_name}", "device selection picked cpu")
             try:  # cache first: an online revision check on a slow link stalled a pass for 10 min
                 self._model = WhisperModel(self._model_name, device=device, compute_type=compute, local_files_only=True)
@@ -235,8 +236,12 @@ def route_argv(route: RouteConfig, stage: Path) -> list[str]:
 
 
 def run_subprocess(argv: list[str], log_path: Path) -> int:
+    """Runs a route with `STT_REQUIRE_GPU=1`: it raises GpuRequiredError instead of transcribing on the CPU."""
+    env = {**os.environ, REQUIRE_GPU_ENV: "1"}
     with log_path.open("w", encoding="utf-8") as log:
-        return subprocess.run(argv, stdout=log, stderr=subprocess.STDOUT, cwd=REPO, check=False).returncode  # nosec B603
+        return subprocess.run(  # nosec B603
+            argv, stdout=log, stderr=subprocess.STDOUT, cwd=REPO, env=env, check=False
+        ).returncode
 
 
 def ntfy_notifier(server: str, topic: str) -> Notifier:
@@ -324,6 +329,7 @@ def process_wav(cfg: AutopilotConfig, wav: Path, routes: tuple[str, ...], runner
     held = hold / wav.name
     shutil.move(wav, held)
     errors: list[str] = []
+    done: list[tuple[Path, str]] = []
     for name in routes:
         stage = hold / name
         stage.mkdir()
@@ -334,18 +340,20 @@ def process_wav(cfg: AutopilotConfig, wav: Path, routes: tuple[str, ...], runner
         code = runner(route_argv(cfg.routes[name], stage), log)
         summary = _route_summary(log, time.monotonic() - started)
         LOGGER.info("%s: route %s finished — %s", wav.name, name, summary)
-        if GPU_REQUIRED_MARKER in _log_tail(log, 200):
+        refused = _grep_marker(log)
+        if refused:  # nothing delivered yet: the retry next pass can't duplicate a txt
             shutil.move(held, unique_path(cfg.input, wav.name))  # untouched: the next pass retries it
             shutil.rmtree(hold)
-            raise GpuRequiredError(f"{wav.name} route {name}", _grep_marker(log))
+            raise GpuRequiredError(f"{wav.name} route {name}", refused)
         txt = stage / PROCESSED_FOLDER_NAME / f"{wav.stem}.txt"
         if code == 0 and txt.is_file():
-            suffix = "" if len(routes) == 1 else f".{name}"
-            for folder in (cfg.inbox, cfg.archive):
-                shutil.copy2(txt, unique_path(folder, f"{wav.stem}{suffix}.txt"))
-            LOGGER.info("%s: delivered %s%s.txt", wav.name, wav.stem, suffix)
+            done.append((txt, "" if len(routes) == 1 else f".{name}"))
         else:
             errors.append(f"{name} exit {code}{'' if code else ', no txt'} — {_log_tail(log, 1)}\n{_log_tail(log)}\n")
+    for txt, suffix in done:
+        for folder in (cfg.inbox, cfg.archive):
+            shutil.copy2(txt, unique_path(folder, f"{wav.stem}{suffix}.txt"))
+        LOGGER.info("%s: delivered %s%s.txt", wav.name, wav.stem, suffix)
     if errors:
         fail_wav(cfg, held, "\n".join(errors), notify)
     else:
@@ -354,9 +362,13 @@ def process_wav(cfg: AutopilotConfig, wav: Path, routes: tuple[str, ...], runner
     return not errors
 
 
+_REFUSAL = re.compile(rf"GpuRequiredError: {GPU_REQUIRED_MARKER}: (.*)")
+
+
 def _grep_marker(log: Path) -> str:
-    lines = [line for line in _log_tail(log, 200).splitlines() if GPU_REQUIRED_MARKER in line]
-    return lines[-1].strip() if lines else "see route log"
+    """The refusal reason from a route log ("" when the route didn't refuse the CPU)."""
+    found = _REFUSAL.findall(_log_tail(log, 400))
+    return found[-1].strip() if found else ""
 
 
 def run_pass(
@@ -455,7 +467,6 @@ def cmd_autopilot(args: argparse.Namespace) -> int:
 
     os.environ.setdefault("HF_HOME", HF_CACHE_DIR)
     os.environ.setdefault("HF_HUB_CACHE", str(Path(HF_CACHE_DIR) / "hub"))
-    os.environ.setdefault(REQUIRE_GPU_ENV, "1")  # route subprocesses inherit it: no silent CPU run
     LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
     handler = logging.FileHandler(LOG_PATH, encoding="utf-8")
     handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
@@ -483,8 +494,11 @@ def status_lines(cfg: AutopilotConfig, duration: Callable[[Path], float] = wav_d
     stage_root = cfg.input / STAGE_DIR
     holds = sorted(p for p in stage_root.iterdir() if p.is_dir()) if stage_root.is_dir() else []
     for hold in holds:
-        logs = sorted(hold.glob("*.log"), key=lambda p: p.stat().st_mtime)
-        wavs = top_level_wavs(hold)
+        try:
+            logs = sorted(hold.glob("*.log"), key=lambda p: p.stat().st_mtime)
+            wavs = top_level_wavs(hold)
+        except FileNotFoundError:  # the file finished between listing and reading
+            continue
         total = _minutes(wavs[0], duration) if wavs else None
         lines.append(f"NOW     {hold.name}  ({total or 0:.1f} min audio)  route {logs[-1].stem if logs else '?'}")
         text = _log_tail(logs[-1], 400) if logs else ""
@@ -496,8 +510,12 @@ def status_lines(cfg: AutopilotConfig, duration: Callable[[Path], float] = wav_d
             remaining += of - done
         last = next((line.strip() for line in reversed(text.splitlines()) if line.strip()), "(no output yet)")
         lines.append(f"        last: {last[:110]}")
-    queue = [(w, "ingested") for w in top_level_wavs(cfg.input)]
-    queue += [(w, "in inbox") for w in top_level_wavs(cfg.inbox)]
+    queue = [
+        (w, where)
+        for folder, where in ((cfg.input, "ingested"), (cfg.inbox, "in inbox"))
+        if folder.is_dir()
+        for w in top_level_wavs(folder)
+    ]
     for i, (wav, where) in enumerate(queue, start=1):
         mins = _minutes(wav, duration)
         remaining += mins or 0

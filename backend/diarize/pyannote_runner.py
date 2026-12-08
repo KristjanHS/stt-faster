@@ -274,8 +274,8 @@ def run_pyannote(
                 LOGGER.info("🚀 Diarization pipeline on GPU (CUDA)")
                 diarization = _diarize(pipeline, waveform, sample_rate, num_speakers, audio_duration, on_progress)
             except Exception as exc:  # e.g. a cuDNN clash with ctranslate2's copy in this process
-                if gpu_required(env):
-                    raise GpuRequiredError("diarization", f"GPU diarization failed: {exc}") from exc
+                if gpu_required(env):  # e.g. OOM on a long file: fail this file, don't retry on the CPU
+                    raise DiarizationRuntimeError(f"GPU diarization failed; CPU retry refused: {exc}") from exc
                 LOGGER.warning("⚠️ GPU diarization failed (%s); retrying on the CPU", exc)
                 pipeline.to(torch.device("cpu"))  # pyright: ignore[reportPrivateImportUsage]
                 _release_cuda()

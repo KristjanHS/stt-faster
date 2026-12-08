@@ -179,8 +179,8 @@ class ModelLoader:
             LOGGER.info("Loading model on GPU (compute=%s): %s", compute_type, model_path)
             return self._load_on_device(model_path, device, compute_type)
         except Exception as error:
-            if self._require_gpu:
-                raise GpuRequiredError(model_path, f"GPU load failed: {error}") from error
+            if self._require_gpu:  # this file fails; a host with no usable GPU is caught by the LID pre-check
+                raise ModelLoadError(f"GPU load failed for {model_path}; CPU fallback refused: {error}") from error
             _log_gpu_fallback_banner(model_path, device, compute_type, error)
             try:
                 return self._load_on_device(model_path, "cpu", "int8")

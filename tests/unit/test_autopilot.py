@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import fcntl
 import os
+import sys
 from dataclasses import replace
 from pathlib import Path
 
@@ -13,7 +14,10 @@ import pytest
 from backend.autopilot import (
     AutopilotConfig,
     SliceResult,
+    WhisperScorer,
+    _grep_marker,
     _route_summary,
+    run_subprocess,
     status_lines,
     decide,
     load_config,
@@ -23,6 +27,7 @@ from backend.autopilot import (
     stable_wavs,
 )
 from backend.components import FolderScanner
+from backend.exceptions import GpuRequiredError
 from scripts.transcribe_manager import create_parser
 
 EXAMPLE = Path(__file__).resolve().parents[2] / "scripts" / "autopilot.example.toml"
@@ -372,7 +377,7 @@ def test_gpu_refusal_stops_the_pass_leaves_wavs_in_input_and_notifies(tmp_path: 
     assert list((cfg.input / ".autopilot").iterdir()) == []
     assert not (cfg.input / "failed").exists()
     assert [(title, prio) for title, _body, prio in sent] == [("stt autopilot STOPPED: no GPU", "urgent")]
-    assert "GPU REQUIRED" in sent[0][1]
+    assert "GPU load failed: no CUDA device" in sent[0][1]
 
 
 def test_route_summary_reports_devices_and_speed(tmp_path: Path) -> None:
@@ -411,3 +416,51 @@ def test_status_shows_current_file_progress_queue_and_eta(tmp_path: Path) -> Non
 def test_status_when_idle(tmp_path: Path) -> None:
     lines = status_lines(_cfg(tmp_path), duration=lambda _p: 60.0)
     assert lines[:2] == ["Idle: nothing running, nothing queued.", "Remaining audio: 0.0 min in 0 file(s)"]
+
+
+class _SecondRouteRefuses(_FakeProcess):
+    """et succeeds; en-ja refuses the CPU — nothing may be delivered before the refusal."""
+
+    def __call__(self, argv: list[str], log_path: Path) -> int:
+        if Path(argv[3]).name == "en-ja":
+            self.calls.append(argv)
+            log_path.write_text("GpuRequiredError: GPU REQUIRED: m would run on the CPU (no CUDA)\n", encoding="utf-8")
+            return 0
+        return super().__call__(argv, log_path)
+
+
+def test_gpu_refusal_on_second_route_delivers_nothing(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path)
+    _touch(cfg.inbox / "a.wav", 9_000.0)
+    runner, sent = _SecondRouteRefuses(), list[tuple[str, str, str]]()
+    assert _real_pass(cfg, tmp_path, ["et", "en", "xx"], runner, sent) == 1  # no majority → both routes
+    assert len(runner.calls) == 2
+    assert sorted(p.name for p in cfg.inbox.iterdir()) == []
+    assert sorted(p.name for p in cfg.archive.iterdir()) == []
+    assert sorted(p.name for p in cfg.input.iterdir()) == [".autopilot", "a.wav"]
+
+
+def test_marker_needs_the_exception_prefix_not_just_the_words(tmp_path: Path) -> None:
+    log = tmp_path / "et.log"
+    log.write_text("Processing /in/GPU REQUIRED: notes.wav\nFailed to process x: ValueError\n", encoding="utf-8")
+    assert _grep_marker(log) == ""
+    log.write_text("backend.exceptions.GpuRequiredError: GPU REQUIRED: m would run on the CPU (x)\n", encoding="utf-8")
+    assert _grep_marker(log) == "m would run on the CPU (x)"
+
+
+def test_route_subprocess_gets_stt_require_gpu(tmp_path: Path) -> None:
+    log = tmp_path / "env.log"
+    code = run_subprocess([sys.executable, "-c", "import os; print(os.environ['STT_REQUIRE_GPU'])"], log)
+    assert (code, log.read_text().strip()) == (0, "1")
+
+
+def test_lid_scorer_refuses_a_cpu_selection_before_loading() -> None:
+    scorer = WhisperScorer("small", select=lambda _config: ("cpu", "int8"))
+    with pytest.raises(GpuRequiredError, match="LID model small would run on the CPU"):
+        scorer.load()
+
+
+def test_status_survives_a_missing_inbox(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path)
+    cfg.inbox.rmdir()
+    assert status_lines(cfg, duration=lambda _p: 60.0)[0] == "Idle: nothing running, nothing queued."
