@@ -104,6 +104,7 @@ repos:
               build/|
               \.mypy_cache/|
               \.coverage|
+              \.jscpd-baseline\.json|
               \.secrets\.baseline
           )$
         additional_dependencies:

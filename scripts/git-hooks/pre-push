@@ -13,7 +13,7 @@ source "$(git rev-parse --show-toplevel)/scripts/common.sh"
 
 # Provide both lowercase and uppercase names for compatibility with helper scripts
 script_name="pre-push"
-SCRIPT_NAME="pre-push"
+export SCRIPT_NAME="pre-push"
 
 LOG_FILE=$(init_script_logging "$script_name")
 enable_error_trap "$LOG_FILE" "$script_name"
@@ -28,7 +28,8 @@ log INFO "Starting pre-push checks"
 # - uv's default global cache can become root-owned or rely on hardlinks that fail on overlay/volume FS.
 # - Use a repo-local cache and copy mode to avoid permission issues and cross-repo contamination.
 export UV_LINK_MODE=copy
-export UV_CACHE_DIR="$(git rev-parse --show-toplevel)/.uv-cache-hooks"
+UV_CACHE_DIR="$(git rev-parse --show-toplevel)/.uv-cache-hooks"
+export UV_CACHE_DIR
 mkdir -p "$UV_CACHE_DIR"
 
 # Default to skipping heavy security scans locally for faster pushes.
@@ -68,6 +69,10 @@ if [[ "$SKIP_LINT" != "1" ]]; then
 else
   log INFO "Skipping yamlfmt due to SKIP_LINT=1"
 fi
+
+## Copy-paste guard (jscpd baseline ratchet)
+log INFO "Running clone guard (make clones) …"
+make clones 2>&1 | sed 's/^/[clones] /'
 
 ## Pyright via Makefile target (uv run pyright)
 if [[ "$SKIP_PYRIGHT" != "1" ]]; then
