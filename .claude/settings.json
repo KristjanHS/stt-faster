@@ -26,7 +26,6 @@
       "Read(**/models/**)",
       "Read(**/.cache/**)",
       "Read(**/model_cache/**)",
-      "Read(./docs/analysis/**)",
       "Read(**/*.cmd)",
       "Read(./docs/variant_values*.txt)"
     ]
