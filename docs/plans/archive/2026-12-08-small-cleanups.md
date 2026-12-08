@@ -1,6 +1,6 @@
 # stt-faster — small cleanups 2026-12-08
 
-Status: ✅ SHIPPED — Rung 1 `7efd968`, Rung 2 `6adf7a0`.
+Status: ✅ SHIPPED — Rung 1 `2d2836f`, Rung 2 `2eeb2fd`.
 [USER DECIDED 2026-12-08]: own the ServiceFactory collapse and the ctranslate2 pin drift in this plan.
 
 ## Rung 1 — collapse `ServiceFactory` to module functions

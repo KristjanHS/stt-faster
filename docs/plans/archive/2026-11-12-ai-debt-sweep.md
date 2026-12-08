@@ -1,6 +1,6 @@
 # stt-faster — AI-debt sweep 2026-11-12
 
-Status: ✅ SHIPPED — Stages 1–13 (`76f362e`..`87d072f`) + Stage 8 guard (`b8a8b74`); H16 archived the audit.
+Status: ✅ SHIPPED — Stages 1–13 (`3147dbe`..`fb7202e`) + Stage 8 guard (`2b8cbb8`); H16 archived the audit.
 [USER DECIDED 2026-12-07]: run order — autopilot plan first, this sweep second.
 Census: `docs/plans/2026-11-12-ai-debt-sweep.census.json` @ `65611a2`; prior: none.
 [USER DECIDED 2026-12-07]: the census JSON is local-only (`.git/info/exclude`) — never `git add` it.
@@ -487,5 +487,5 @@ Guard for the whole stage (R10): `make clones` fails on a clone absent from the 
    shows count down, no new keys. (The census took ~20 minutes here; the `simplifier` adapter is 8 of them.)
    [USER DECIDED 2026-12-07]: new keys in autopilot files (`scripts/transcribe_manager.py` autopilot code, its tests) are accepted.
 2. `pytest tests/unit tests/integration -q --no-cov`, `make pyright`, `ruff check .`, `make pre-commit`.
-3. Dispatch `code-reviewer` over `f651c0d..HEAD` (`65611a2` was rewritten away).
+3. Dispatch `code-reviewer` over `b79adef..HEAD` (`65611a2` was rewritten away).
 - Outcome: every fixed class down (7 at 0); the 4 R5 cycles gone both ways; 1 new grimp `import-cycle` key — triage in the next sweep.
