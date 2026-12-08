@@ -7,6 +7,7 @@ import fcntl
 import gc
 import logging
 import os
+import re
 import shutil
 import subprocess  # nosec B404 - fixed ffmpeg argv
 import sys
@@ -24,6 +25,7 @@ from math import ceil
 import numpy as np
 
 from backend.components import FAILED_FOLDER_NAME, PROCESSED_FOLDER_NAME
+from backend.exceptions import GPU_REQUIRED_MARKER, REQUIRE_GPU_ENV, GpuRequiredError, gpu_required
 from backend.preprocess.io import inspect_audio
 
 LOGGER = logging.getLogger(__name__)
@@ -158,6 +160,8 @@ class WhisperScorer:
 
             device, compute = DeviceSelector().select(ModelConfig(model_id=self._model_name))
             LOGGER.info("Loading LID model %s on %s (%s)", self._model_name, device, compute)
+            if device != "cuda" and gpu_required():
+                raise GpuRequiredError(f"LID model {self._model_name}", "device selection picked cpu")
             try:  # cache first: an online revision check on a slow link stalled a pass for 10 min
                 self._model = WhisperModel(self._model_name, device=device, compute_type=compute, local_files_only=True)
             except Exception:
@@ -302,6 +306,19 @@ def recover_orphans(cfg: AutopilotConfig, notify: Notifier, reason: str) -> None
         shutil.rmtree(hold)
 
 
+def _route_summary(log: Path, seconds: float) -> str:
+    """Where each model ran and how fast, read from the route's own log — the early CPU/slow-GPU signal."""
+    text = log.read_text(encoding="utf-8", errors="replace") if log.is_file() else ""
+    whisper = re.search(r"Model loaded on (GPU|CPU)", text)
+    diarize = re.search(r"Diarization pipeline on (GPU|CPU)", text)
+    audio = re.search(r"Input duration: ([\d.]+) minutes", text)
+    speed = f", {float(audio[1]) * 60 / seconds:.1f}x realtime" if audio and seconds > 0 else ""
+    return (
+        f"whisper on {whisper[1] if whisper else '?'}, diarization on {diarize[1] if diarize else '-'}, "
+        f"{seconds / 60:.1f} min{speed}"
+    )
+
+
 def process_wav(cfg: AutopilotConfig, wav: Path, routes: tuple[str, ...], runner: Runner, notify: Notifier) -> bool:
     hold = cfg.input / STAGE_DIR / wav.stem
     hold.mkdir(parents=True)
@@ -314,7 +331,14 @@ def process_wav(cfg: AutopilotConfig, wav: Path, routes: tuple[str, ...], runner
         _link_or_copy(held, stage / f"{wav.stem}.wav")
         log = hold / f"{name}.log"
         LOGGER.info("%s: running route %s", wav.name, name)
+        started = time.monotonic()
         code = runner(route_argv(cfg.routes[name], stage), log)
+        summary = _route_summary(log, time.monotonic() - started)
+        LOGGER.info("%s: route %s finished — %s", wav.name, name, summary)
+        if GPU_REQUIRED_MARKER in _log_tail(log, 200):
+            shutil.move(held, unique_path(cfg.input, wav.name))  # untouched: the next pass retries it
+            shutil.rmtree(hold)
+            raise GpuRequiredError(f"{wav.name} route {name}", _grep_marker(log))
         txt = stage / PROCESSED_FOLDER_NAME / f"{wav.stem}.txt"
         if code == 0 and txt.is_file():
             suffix = "" if len(routes) == 1 else f".{name}"
@@ -329,6 +353,11 @@ def process_wav(cfg: AutopilotConfig, wav: Path, routes: tuple[str, ...], runner
         shutil.move(held, unique_path(cfg.archive, wav.name))
     shutil.rmtree(hold)
     return not errors
+
+
+def _grep_marker(log: Path) -> str:
+    lines = [line for line in _log_tail(log, 200).splitlines() if GPU_REQUIRED_MARKER in line]
+    return lines[-1].strip() if lines else "see route log"
 
 
 def run_pass(
@@ -372,7 +401,8 @@ def run_pass(
         except Exception as exc:
             LOGGER.exception("LID model load failed")
             if not dry_run:
-                send("stt autopilot FAILED", f"FAILED LID model: {exc}", "high")
+                title = "stt autopilot STOPPED: no GPU" if isinstance(exc, GpuRequiredError) else "stt autopilot FAILED"
+                send(title, f"FAILED LID model: {exc}\nFiles stay in input/; the next pass retries.", "high")
             return 1
         decisions = [(wav, _detect(cfg, wav, detector)) for wav in wavs]
         release()
@@ -385,6 +415,10 @@ def run_pass(
                 continue
             try:
                 ok = _route_wav(cfg, wav, decision, runner, send) and ok
+            except GpuRequiredError as exc:
+                LOGGER.error("STOPPED: %s — remaining files stay in input/ for the next pass", exc)
+                send("stt autopilot STOPPED: no GPU", f"{exc}\nPass stopped; files stay in input/.", "urgent")
+                return 1
             except Exception as exc:
                 LOGGER.exception("%s: pass error", wav.name)
                 recover_orphans(cfg, send, f"pass error: {exc}")
@@ -422,6 +456,7 @@ def cmd_autopilot(args: argparse.Namespace) -> int:
 
     os.environ.setdefault("HF_HOME", HF_CACHE_DIR)
     os.environ.setdefault("HF_HUB_CACHE", str(Path(HF_CACHE_DIR) / "hub"))
+    os.environ.setdefault(REQUIRE_GPU_ENV, "1")  # route subprocesses inherit it: no silent CPU run
     LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
     handler = logging.FileHandler(LOG_PATH, encoding="utf-8")
     handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
@@ -430,3 +465,55 @@ def cmd_autopilot(args: argparse.Namespace) -> int:
     scorer = WhisperScorer(cfg.model)
     detector = make_detector(cfg, scorer)
     return run_pass(cfg, detector=detector, dry_run=args.dry_run, prepare=scorer.load, release=scorer.close)
+
+
+_PROGRESS = re.compile(r"⌛ Transcription progress: ([\d.]+)/([\d.]+) min .*elapsed ([\d.]+) min")
+
+
+def _minutes(path: Path, duration: Callable[[Path], float]) -> float | None:
+    try:
+        return duration(path) / 60
+    except Exception:
+        return None
+
+
+def status_lines(cfg: AutopilotConfig, duration: Callable[[Path], float] = wav_duration) -> list[str]:
+    """Where a pass stands: the file running now (route + its latest progress), then the queue."""
+    lines: list[str] = []
+    remaining, speed = 0.0, None
+    stage_root = cfg.input / STAGE_DIR
+    holds = sorted(p for p in stage_root.iterdir() if p.is_dir()) if stage_root.is_dir() else []
+    for hold in holds:
+        logs = sorted(hold.glob("*.log"), key=lambda p: p.stat().st_mtime)
+        wavs = top_level_wavs(hold)
+        total = _minutes(wavs[0], duration) if wavs else None
+        lines.append(f"NOW     {hold.name}  ({total or 0:.1f} min audio)  route {logs[-1].stem if logs else '?'}")
+        text = _log_tail(logs[-1], 400) if logs else ""
+        found = _PROGRESS.findall(text)
+        if found:
+            done, of, elapsed = (float(x) for x in found[-1])
+            speed = done / elapsed if elapsed else None
+            lines.append(f"        transcribed {done:.1f}/{of:.1f} min ({done / of:.0%}) in {elapsed:.1f} min")
+            remaining += of - done
+        last = next((line.strip() for line in reversed(text.splitlines()) if line.strip()), "(no output yet)")
+        lines.append(f"        last: {last[:110]}")
+    queue = [(w, "ingested") for w in top_level_wavs(cfg.input)]
+    queue += [(w, "in inbox") for w in top_level_wavs(cfg.inbox)]
+    for i, (wav, where) in enumerate(queue, start=1):
+        mins = _minutes(wav, duration)
+        remaining += mins or 0
+        lines.append(f"QUEUED  {i}. {wav.name}  ({f'{mins:.1f} min' if mins is not None else '? min'}, {where})")
+    if not holds and not queue:
+        lines.append("Idle: nothing running, nothing queued.")
+    eta = f"; transcription ETA ~{remaining / speed:.0f} min at the current speed" if speed else ""
+    lines.append(f"Remaining audio: {remaining:.1f} min in {len(holds) + len(queue)} file(s){eta}")
+    results = re.compile(r"finished —|delivered|FAILED|STOPPED")
+    recent = [line for line in _log_tail(LOG_PATH, 300).splitlines() if results.search(line)]
+    if recent:
+        lines += ["", "Recent results:", *(f"  {line[:140]}" for line in recent[-6:])]
+    return lines
+
+
+def cmd_autopilot_status(args: argparse.Namespace) -> int:
+    sys.stdout.write("\n".join(status_lines(load_config(Path(args.config)))) + "\n")
+    return 0

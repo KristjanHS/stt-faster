@@ -10,7 +10,7 @@
 # Audio
 .PHONY: preprocess-audio diarization-model rnnoise-model
 # Autopilot
-.PHONY: autopilot-install
+.PHONY: autopilot-install autopilot-status
 # Run log
 .PHONY: show-run show-runs
 # Reports
@@ -300,6 +300,11 @@ diarization-model:  # HF_HOME default matches scripts/windows/_transcribe.bat + 
 
 rnnoise-model:
 	.venv/bin/python scripts/prefetch_models.py --rnnoise-only
+
+autopilot-status:  # the scheduled pass now: current file + progress, queue, ETA (loop: watch -n 15 make -s autopilot-status)
+	@systemctl --user list-timers stt-autopilot.timer --no-pager --no-legend | awk '{print "next timer tick: " $$1, $$2, $$3}'
+	@echo "service: $$(systemctl --user is-active stt-autopilot.service || true)"
+	@.venv/bin/python scripts/transcribe_manager.py autopilot-status
 
 autopilot-install:  # needs ~/.config/stt-faster/autopilot.toml (template: scripts/autopilot.example.toml)
 	test -f "$$HOME/.config/stt-faster/autopilot.toml"

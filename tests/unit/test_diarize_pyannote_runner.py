@@ -309,3 +309,20 @@ class TestRunPyannoteDevice:
     def test_cpu_failure_is_a_runtime_error(self, tmp_path: Path) -> None:
         with pytest.raises(DiarizationRuntimeError, match="cuDNN"):
             self._run(tmp_path, _FakePipeline(fail_on="cpu"), {}, cuda=False)
+
+    # STT_REQUIRE_GPU=1 (the autopilot): diarization refuses the CPU instead of running there slowly.
+    def test_require_gpu_no_cuda_raises_instead_of_cpu_run(self, tmp_path: Path) -> None:
+        from backend.exceptions import GpuRequiredError
+
+        pipeline = _FakePipeline()
+        with pytest.raises(GpuRequiredError, match="GPU REQUIRED: diarization .*no CUDA available"):
+            self._run(tmp_path, pipeline, {"STT_REQUIRE_GPU": "1"}, cuda=False)
+        assert pipeline.devices == ["cpu"]  # pipeline construction only: no CPU inference ran
+
+    def test_require_gpu_gpu_failure_raises_instead_of_cpu_retry(self, tmp_path: Path) -> None:
+        from backend.exceptions import GpuRequiredError
+
+        pipeline = _FakePipeline(fail_on="cuda")
+        with pytest.raises(GpuRequiredError, match="GPU diarization failed"):
+            self._run(tmp_path, pipeline, {"STT_REQUIRE_GPU": "1"}, cuda=True)
+        assert pipeline.devices == ["cpu", "cuda"]

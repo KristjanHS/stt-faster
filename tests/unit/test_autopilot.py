@@ -13,6 +13,8 @@ import pytest
 from backend.autopilot import (
     AutopilotConfig,
     SliceResult,
+    _route_summary,
+    status_lines,
     decide,
     load_config,
     make_detector,
@@ -338,8 +340,74 @@ def test_model_load_failure_leaves_wavs_in_input(tmp_path: Path) -> None:
     )
     assert rc == 1
     assert (cfg.input / "a.wav").exists()
-    assert sent == [("stt autopilot FAILED", "FAILED LID model: CUDA init failed", "high")]
+    body = "FAILED LID model: CUDA init failed\nFiles stay in input/; the next pass retries."
+    assert sent == [("stt autopilot FAILED", body, "high")]
 
 
 def test_slice_longer_than_wav_never_seeks_negative() -> None:
     assert slice_windows(100.0, (0.5,), 120) == [(0.0, 120)]
+
+
+class _CpuRefusingProcess(_FakeProcess):
+    """`process` under STT_REQUIRE_GPU=1 on a host with no usable GPU: logs the marker, delivers nothing."""
+
+    def __call__(self, argv: list[str], log_path: Path) -> int:
+        self.calls.append(argv)
+        log_path.write_text(
+            "🎧 Input duration: 2.0 minutes (from metadata)\n"
+            "GpuRequiredError: GPU REQUIRED: m would run on the CPU (GPU load failed: no CUDA device)\n",
+            encoding="utf-8",
+        )
+        return 0
+
+
+def test_gpu_refusal_stops_the_pass_leaves_wavs_in_input_and_notifies(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path)
+    _touch(cfg.inbox / "a.wav", 9_000.0)
+    _touch(cfg.inbox / "b.wav", 9_000.0)
+    runner, sent = _CpuRefusingProcess(), list[tuple[str, str, str]]()
+    assert _real_pass(cfg, tmp_path, ["et", "et", "et"], runner, sent) == 1
+    assert len(runner.calls) == 1  # b.wav never ran
+    assert sorted(p.name for p in cfg.input.iterdir()) == [".autopilot", "a.wav", "b.wav"]
+    assert list((cfg.input / ".autopilot").iterdir()) == []
+    assert not (cfg.input / "failed").exists()
+    assert [(title, prio) for title, _body, prio in sent] == [("stt autopilot STOPPED: no GPU", "urgent")]
+    assert "GPU REQUIRED" in sent[0][1]
+
+
+def test_route_summary_reports_devices_and_speed(tmp_path: Path) -> None:
+    log = tmp_path / "et.log"
+    log.write_text(
+        "🎧 Input duration: 30.0 minutes (from metadata)\n"
+        "⏱️  Model loaded on GPU in 2.10 seconds\n"
+        "🐌 Diarization pipeline on CPU (no CUDA available)\n",
+        encoding="utf-8",
+    )
+    assert _route_summary(log, 300.0) == "whisper on GPU, diarization on CPU, 5.0 min, 6.0x realtime"
+    assert _route_summary(tmp_path / "missing.log", 0.0) == "whisper on ?, diarization on -, 0.0 min"
+
+
+def test_status_shows_current_file_progress_queue_and_eta(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path)
+    hold = cfg.input / ".autopilot" / "talk"
+    hold.mkdir(parents=True)
+    _touch(hold / "talk.wav", 1.0)
+    (hold / "et.log").write_text(
+        "Model loaded\n⌛ Transcription progress: 10.0/40.0 min (25.0%), elapsed 2.0 min\n", encoding="utf-8"
+    )
+    _touch(cfg.input / "next.wav", 1.0)
+    _touch(cfg.inbox / "later.wav", 1.0)
+    lines = status_lines(cfg, duration=lambda p: {"talk": 2400.0, "next": 600.0}.get(p.stem, 1200.0))
+    assert lines[:6] == [
+        "NOW     talk  (40.0 min audio)  route et",
+        "        transcribed 10.0/40.0 min (25%) in 2.0 min",
+        "        last: ⌛ Transcription progress: 10.0/40.0 min (25.0%), elapsed 2.0 min",
+        "QUEUED  1. next.wav  (10.0 min, ingested)",
+        "QUEUED  2. later.wav  (20.0 min, in inbox)",
+        "Remaining audio: 60.0 min in 3 file(s); transcription ETA ~12 min at the current speed",
+    ]
+
+
+def test_status_when_idle(tmp_path: Path) -> None:
+    lines = status_lines(_cfg(tmp_path), duration=lambda _p: 60.0)
+    assert lines[:2] == ["Idle: nothing running, nothing queued.", "Remaining audio: 0.0 min in 0 file(s)"]

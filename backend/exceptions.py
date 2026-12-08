@@ -8,6 +8,12 @@ All exceptions inherit from TranscriptionError base class for consistent error h
 
 from __future__ import annotations
 
+import os
+from collections.abc import Mapping
+
+REQUIRE_GPU_ENV = "STT_REQUIRE_GPU"
+GPU_REQUIRED_MARKER = "GPU REQUIRED"  # the autopilot spots a refused CPU run by this text in a route log
+
 
 class TranscriptionError(Exception):
     """Base exception for all transcription-related errors.
@@ -29,6 +35,18 @@ class ModelLoadError(TranscriptionError):
     - Insufficient GPU memory
     - CUDA/cuDNN library issues
     """
+
+
+def gpu_required(env: Mapping[str, str] = os.environ) -> bool:
+    """`STT_REQUIRE_GPU=1` (the autopilot sets it): refuse to run a model on the CPU."""
+    return env.get(REQUIRE_GPU_ENV, "").strip() == "1"
+
+
+class GpuRequiredError(ModelLoadError):
+    """A model would run on the CPU while `STT_REQUIRE_GPU=1`; raised instead of the CPU fallback."""
+
+    def __init__(self, what: str, reason: str) -> None:
+        super().__init__(f"{GPU_REQUIRED_MARKER}: {what} would run on the CPU ({reason}); {REQUIRE_GPU_ENV}=1")
 
 
 class ModelNotFoundError(TranscriptionError, FileNotFoundError):

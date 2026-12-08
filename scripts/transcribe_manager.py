@@ -16,7 +16,7 @@ import argparse
 import logging
 import sys
 
-from backend.autopilot import DEFAULT_CONFIG_PATH, cmd_autopilot
+from backend.autopilot import DEFAULT_CONFIG_PATH, cmd_autopilot, cmd_autopilot_status
 from backend.cli.transcription_commands import cmd_process, configure_logging
 from backend.model_config import PRESET_ALIASES, PRESETS
 
@@ -118,6 +118,9 @@ def create_parser() -> argparse.ArgumentParser:
     autopilot_parser.add_argument("--dry-run", action="store_true", help="Log decisions; move nothing")
     autopilot_parser.add_argument("-v", "--verbose", action="store_true", help="Show debug logs")
 
+    status_parser = subparsers.add_parser("autopilot-status", help="Show the running pass: current file + queue")
+    status_parser.add_argument("--config", default=str(DEFAULT_CONFIG_PATH), help="Autopilot TOML config")
+
     return parser
 
 
@@ -139,6 +142,8 @@ def main() -> int:
     if args.command == "autopilot":
         configure_logging(args.verbose)
         return cmd_autopilot(args)
+    if args.command == "autopilot-status":
+        return cmd_autopilot_status(args)
     LOGGER.error("Unknown command: %s", args.command)
     return 1
 

@@ -12,7 +12,7 @@ from collections.abc import Callable
 
 from faster_whisper import WhisperModel
 
-from backend.exceptions import ModelLoadError
+from backend.exceptions import GpuRequiredError, ModelLoadError, gpu_required
 from backend.model_config import ComputeType, DeviceType, ModelConfig
 
 LOGGER = logging.getLogger(__name__)
@@ -137,17 +137,20 @@ class ModelLoader:
         self,
         device_selector: DeviceSelector | None = None,
         model_factory: Callable[[str, DeviceType, ComputeType], WhisperModel] | None = None,
+        require_gpu: bool | None = None,
     ):
         """Initialize ModelLoader.
 
         Args:
             device_selector: Device selection strategy (defaults to DeviceSelector)
             model_factory: Factory used to construct WhisperModel (defaults to WhisperModel)
+            require_gpu: Raise GpuRequiredError instead of using the CPU (defaults to `STT_REQUIRE_GPU=1`)
         """
         self._device_selector = device_selector or DeviceSelector()
         self._model_factory: Callable[[str, DeviceType, ComputeType], WhisperModel] = (
             model_factory or _default_model_factory
         )
+        self._require_gpu = gpu_required() if require_gpu is None else require_gpu
 
     def load(self, model_path: str, config: ModelConfig) -> WhisperModel:
         """Load a Whisper model with automatic GPU->CPU fallback.
@@ -166,6 +169,8 @@ class ModelLoader:
 
         # If device is CPU, use it directly (no fallback needed)
         if device == "cpu":
+            if self._require_gpu:
+                raise GpuRequiredError(model_path, "device selection picked cpu")
             LOGGER.info("Loading model on CPU (compute=int8): %s", model_path)
             return self._load_on_device(model_path, "cpu", "int8")
 
@@ -174,6 +179,8 @@ class ModelLoader:
             LOGGER.info("Loading model on GPU (compute=%s): %s", compute_type, model_path)
             return self._load_on_device(model_path, device, compute_type)
         except Exception as error:
+            if self._require_gpu:
+                raise GpuRequiredError(model_path, f"GPU load failed: {error}") from error
             _log_gpu_fallback_banner(model_path, device, compute_type, error)
             try:
                 return self._load_on_device(model_path, "cpu", "int8")

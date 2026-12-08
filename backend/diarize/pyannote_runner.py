@@ -34,6 +34,7 @@ warnings.filterwarnings("ignore", message=r"std\(\): degrees of freedom.*", cate
 os.environ.setdefault("PYANNOTE_METRICS_ENABLED", "0")
 
 from backend.diarize.errors import DiarizationConfigError, DiarizationRuntimeError
+from backend.exceptions import GpuRequiredError, gpu_required
 from backend.diarize.model import resolve_model_dir
 from backend.diarize.types import SpeakerTurn
 
@@ -253,6 +254,8 @@ def run_pyannote(
     # STT_DEVICE=cpu (the user's pick, or the GUI's retry after a GPU failure) keeps pyannote off the GPU too.
     wants_cpu = env.get("STT_DEVICE", "").strip().lower().startswith("cpu")
     use_gpu = not wants_cpu and (cuda_available or torch.cuda.is_available)()
+    if not use_gpu and gpu_required(env):
+        raise GpuRequiredError("diarization", "STT_DEVICE=cpu" if wants_cpu else "no CUDA available")
     try:
         waveform, sample_rate = _load_audio_tensor(audio_path)
         if use_gpu:
@@ -271,6 +274,8 @@ def run_pyannote(
                 LOGGER.info("🚀 Diarization pipeline on GPU (CUDA)")
                 diarization = _diarize(pipeline, waveform, sample_rate, num_speakers, audio_duration, on_progress)
             except Exception as exc:  # e.g. a cuDNN clash with ctranslate2's copy in this process
+                if gpu_required(env):
+                    raise GpuRequiredError("diarization", f"GPU diarization failed: {exc}") from exc
                 LOGGER.warning("⚠️ GPU diarization failed (%s); retrying on the CPU", exc)
                 pipeline.to(torch.device("cpu"))  # pyright: ignore[reportPrivateImportUsage]
                 _release_cuda()
@@ -278,7 +283,7 @@ def run_pyannote(
         else:
             LOGGER.info("🐌 Diarization pipeline on CPU (%s)", "STT_DEVICE=cpu" if wants_cpu else "no CUDA available")
             diarization = _diarize(pipeline, waveform, sample_rate, num_speakers, audio_duration, on_progress)
-    except DiarizationRuntimeError:
+    except (DiarizationRuntimeError, GpuRequiredError):
         raise
     except Exception as exc:
         raise DiarizationRuntimeError(f"pyannote inference failed for {audio_path}: {exc}") from exc
