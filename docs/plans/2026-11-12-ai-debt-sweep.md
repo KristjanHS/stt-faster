@@ -1,8 +1,8 @@
 # stt-faster — AI-debt sweep 2026-11-12
 
 Status: OPEN — Stages 1–13 shipped (`76f362e`..`87d072f`); only the Stage 8 guard commit remains.
-Stage 8 guard NOT committed: needs `\.jscpd-baseline\.json$|` in the detect-secrets `exclude` of
-`.pre-commit-config.yaml` (edit permission-gated); then `make clones-baseline` + commit.
+[USER DECIDED 2026-12-08]: detect-secrets exclude edit done in session; next: `make clones-baseline`, commit
+the guard (`.pre-commit-config.yaml`, Makefile, pre-push, `.jscpd-baseline.json`), then H16, then archive.
 [USER DECIDED 2026-12-07]: run order — autopilot plan first, this sweep second.
 Census: `docs/plans/2026-11-12-ai-debt-sweep.census.json` @ `65611a2`; prior: none.
 [USER DECIDED 2026-12-07]: the census JSON is local-only (`.git/info/exclude`) — never `git add` it.
@@ -479,7 +479,8 @@ Guard for the whole stage (R10): `make clones` fails on a clone absent from the 
 - H16: `git mv` to `docs/plans/archive/` only after grepping its findings are covered elsewhere; else leave it.
 - H18: keep `scripts/variant_checks/` (`make verify-variants` uses it); bring it under ruff, replace `mock.patch` with injection.
 - H20: leave as is (`make` target still calls the script).
-- Outcome: H15 no-op (cite gone since `87ee1b6`); H16 blocked — `docs/analysis/` is permission-denied, file left in place.
+- Outcome: H15 no-op (cite gone since `87ee1b6`).
+- [USER DECIDED 2026-12-08]: H16 runs as ruled above; user lifts the `Read(./docs/analysis/**)` deny. Still denied ⇒ leave file, close H16.
 
 ## Stage 13 — Verify + review
 
