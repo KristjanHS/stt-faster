@@ -404,7 +404,7 @@ pre-commit:
 deptry:
 	uvx deptry==0.25.1 .
 
-# Copy-paste guard: fail on a clone absent from .jscpd-baseline.json; a removed clone -> `make clones-baseline`
+# Copy-paste guard: fail on a clone absent from .jscpd-baseline.json; after removing or editing a baselined clone -> `make clones-baseline`
 JSCPD := npx --yes jscpd@5.4.2 backend scripts --format python --min-tokens 50 --ignore "**/__pycache__/**" --baseline .jscpd-baseline.json
 clones:
 	$(JSCPD) -r console --fail-on-new-clones 0

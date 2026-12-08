@@ -8,8 +8,7 @@ Why it's popular: up to ~4× faster and lower memory via CTranslate2; easy Pytho
 source .venv/bin/activate
 
 # to Install:
-pip install -U hf_xet huggingface_hub faster-whisper
-uv sync --reinstall-package ctranslate2
+./run_uv.sh --reinstall-package ctranslate2
 sudo apt-get update
 sudo apt-get -y install cudnn9-cuda-13
 

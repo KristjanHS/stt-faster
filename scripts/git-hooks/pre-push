@@ -2,6 +2,7 @@
 # Git pre-push hook (template) for running local CI with act
 # - Skips gracefully if `act` is not installed
 # - Supports skipping security scans locally via SKIP_LOCAL_SEC_SCANS=1
+# - SKIP_CLONES=1 skips the jscpd clone guard (needs Node + npm registry access)
 # - Includes yamlfmt support for YAML formatting validation
 # - Uses log prefixing for better output readability
 
@@ -37,6 +38,7 @@ SKIP_LOCAL_SEC_SCANS=${SKIP_LOCAL_SEC_SCANS:-1}
 SKIP_LINT=${SKIP_LINT:-1}
 SKIP_PYRIGHT=${SKIP_PYRIGHT:-1}
 SKIP_TESTS=${SKIP_TESTS:-0}
+SKIP_CLONES=${SKIP_CLONES:-0}
 
 # Detect if 'act' and Docker are available; toggle local security scans accordingly
 if command -v act >/dev/null 2>&1; then
@@ -71,8 +73,12 @@ else
 fi
 
 ## Copy-paste guard (jscpd baseline ratchet)
-log INFO "Running clone guard (make clones) …"
-make clones 2>&1 | sed 's/^/[clones] /'
+if [[ "$SKIP_CLONES" != "1" ]]; then
+  log INFO "Running clone guard (make clones) …"
+  make clones 2>&1 | sed 's/^/[clones] /'
+else
+  log INFO "Skipping clone guard due to SKIP_CLONES=1"
+fi
 
 ## Pyright via Makefile target (uv run pyright)
 if [[ "$SKIP_PYRIGHT" != "1" ]]; then

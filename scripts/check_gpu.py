@@ -141,7 +141,7 @@ def print_recommendations(results: dict[str, bool]) -> None:
 
     if not results.get("ctranslate2"):
         logger.info("\n4. Reinstall ctranslate2 with CUDA support:")
-        logger.info("   uv sync --reinstall-package ctranslate2")
+        logger.info("   ./run_uv.sh --reinstall-package ctranslate2")
 
     if not results.get("model_load"):
         logger.info("\n5. If all libraries are installed but model loading fails:")
