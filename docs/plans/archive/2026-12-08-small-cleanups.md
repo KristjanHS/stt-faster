@@ -1,6 +1,6 @@
 # stt-faster — small cleanups 2026-12-08
 
-Status: OPEN — run after `2026-11-12-ai-debt-sweep.md` is archived (clone guard live first).
+Status: ✅ SHIPPED — Rung 1 `7efd968`, Rung 2 `6adf7a0`.
 [USER DECIDED 2026-12-08]: own the ServiceFactory collapse and the ctranslate2 pin drift in this plan.
 
 ## Rung 1 — collapse `ServiceFactory` to module functions
