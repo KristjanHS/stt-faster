@@ -270,8 +270,24 @@ def window_probs(
     return out
 
 
-def _cached_window_probs(wav: Path, runs: Sequence[Run], cache: Path = CACHE) -> dict[float, dict[str, float] | None]:
-    path = cache / wav.stem / "b_windows.json"
+def window_runs(
+    probs: dict[float, dict[str, float] | None], end: float, min_island_s: float, min_run_s: float
+) -> list[Run]:
+    """Top language per window (a skipped window takes the one before it, ``et`` at the start), smoothed."""
+    starts = sorted(probs)
+    runs: list[Run] = []
+    label = "et"
+    for start, next_start in zip(starts, [*starts[1:], end], strict=True):
+        p = probs[start]
+        label = max(p.items(), key=lambda item: item[1])[0] if p else label
+        runs.append(Run(label, start, next_start))
+    return smooth(runs, min_island_s, min_run_s)
+
+
+def _cached_window_probs(
+    wav: Path, runs: Sequence[Run], name: str = "b_windows.json", cache: Path = CACHE
+) -> dict[float, dict[str, float] | None]:
+    path = cache / wav.stem / name
     if path.is_file():
         return {float(start): p for start, p in json.loads(path.read_text(encoding="utf-8")).items()}
     probs = window_probs(wav, runs, RestrictedLid())
@@ -363,8 +379,13 @@ def approaches(mixed: MixedConfig) -> dict[str, Approach]:
         labelled = [Run(lang, s.start, s.end) for s, lang in zip(stretches, langs, strict=True)]
         return overlay(runs, labelled, island, min_run)
 
+    def e(wav: Path, et: Sequence[Segment]) -> list[Run]:
+        whole = Run("et", 0.0, et[-1]["end"])
+        return window_runs(_cached_window_probs(wav, [whole], "e_windows.json"), whole.end, island, min_run)
+
     return {
         "a": lambda _wav, et: text_runs(et),
+        "e": e,
         "c": c,
         "b": lambda wav, et: b(wav, et, 0),
         "b-run": lambda wav, et: b(wav, et, 1),

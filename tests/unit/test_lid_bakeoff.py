@@ -26,6 +26,7 @@ from scripts.lid_bakeoff import (
     stretch_lang,
     trim,
     window_probs,
+    window_runs,
 )
 
 ET = {"et": 0.8, "en": 0.1, "ja": 0.1}
@@ -242,4 +243,13 @@ def test_overlay_splits_et_runs_around_labelled_stretches() -> None:
         Run("ja", 100.0, 180.0),
         Run("et", 180.0, 300.0),
         Run("en", 300.0, 400.0),
+    ]
+
+
+def test_window_runs_fill_a_skipped_window_from_the_one_before() -> None:
+    probs: dict[float, dict[str, float] | None] = {0.0: ET, 30.0: JA, 60.0: None, 90.0: ET}
+    assert window_runs(probs, 120.0, 30.0, 60.0) == [
+        Run("et", 0.0, 30.0),
+        Run("ja", 30.0, 90.0),
+        Run("et", 90.0, 120.0),
     ]
