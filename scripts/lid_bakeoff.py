@@ -34,7 +34,7 @@ from backend.autopilot import (
     wav_duration,
 )
 from backend.components import PROCESSED_FOLDER_NAME
-from backend.language_runs import Run, Segment, _absorb_islands, _merge, language_runs
+from backend.language_runs import ET_WORDS, _WORD, Run, Segment, _absorb_islands, _merge, language_runs
 
 LOGGER = logging.getLogger("lid_bakeoff")
 CACHE = REPO / "logs" / "lid_bakeoff"
@@ -47,6 +47,9 @@ MIN_SPEECH_SHARE = 0.15
 RUN_JA_PROB = 0.5
 LID_MODEL = "Systran/faster-whisper-large-v3"
 LID_LANGUAGES = ("et", "en", "ja")
+GIBBERISH_LOGPROB = -0.8
+MIN_ET_WORD_SHARE = 0.05
+MIN_STRETCH_S = 30.0
 
 Approach = Callable[[Path, Sequence[Segment]], list[Run]]
 Runner = Callable[[list[str], Path], int]
@@ -218,10 +221,11 @@ def relabel(
 
 
 class RestrictedLid:
-    """large-v3 language ID ranked over ``LID_LANGUAGES`` only, probabilities renormalised over that set."""
+    """large-v3 language ID ranked over ``languages`` only, probabilities renormalised over that set."""
 
-    def __init__(self, model_id: str = LID_MODEL) -> None:
+    def __init__(self, model_id: str = LID_MODEL, languages: tuple[str, ...] = LID_LANGUAGES) -> None:
         self._model_id = model_id
+        self._languages = languages
         self._model: Any = None
 
     def __call__(self, audio: np.ndarray) -> dict[str, float]:
@@ -234,7 +238,7 @@ class RestrictedLid:
                 model = WhisperModel(self._model_id, device="cuda", compute_type="float16", local_files_only=True)
             except Exception:
                 model = WhisperModel(self._model_id, device="cuda", compute_type="float16")
-            self._model = restrict_languages(model, LID_LANGUAGES)
+            self._model = restrict_languages(model, self._languages)
         _lang, _prob, ranked = self._model.detect_language(audio=audio, language_detection_segments=1)
         total = sum(prob for _code, prob in ranked)
         return {code: prob / total for code, prob in ranked}
@@ -275,6 +279,72 @@ def _cached_window_probs(wav: Path, runs: Sequence[Run], cache: Path = CACHE) ->
     return probs
 
 
+def non_estonian(segment: Segment) -> bool:
+    words = _WORD.findall(segment["text"].lower())
+    share = sum(word in ET_WORDS for word in words) / len(words) if words else 0.0
+    return segment["avg_logprob"] < GIBBERISH_LOGPROB or share < MIN_ET_WORD_SHARE
+
+
+def flagged_stretches(segments: Sequence[Segment], runs: Sequence[Run], min_s: float = MIN_STRETCH_S) -> list[Run]:
+    """Consecutive non-Estonian segments merged within one et run, kept when at least ``min_s`` long."""
+    et_runs = [r for r in runs if r.lang == "et"]
+    stretches: list[tuple[int, float, float]] = []
+    previous_flagged = False
+    for segment in segments:
+        mid = (segment["start"] + segment["end"]) / 2
+        host = next((i for i, r in enumerate(et_runs) if r.start <= mid <= r.end), None)
+        if host is None or not non_estonian(segment):
+            previous_flagged = False
+            continue
+        if previous_flagged and stretches[-1][0] == host:
+            stretches[-1] = (host, stretches[-1][1], segment["end"])
+        else:
+            stretches.append((host, segment["start"], segment["end"]))
+        previous_flagged = True
+    return [Run("et", start, end) for _host, start, end in stretches if end - start >= min_s]
+
+
+def stretch_lang(probs: dict[float, dict[str, float] | None]) -> str:
+    """``en`` or ``ja`` by summed window probability; ``et`` when no window had speech to score."""
+    scored = [p for p in probs.values() if p]
+    if not scored:
+        return "et"
+    return max(("en", "ja"), key=lambda lang: sum(p[lang] for p in scored))
+
+
+def overlay(runs: Sequence[Run], labelled: Sequence[Run], min_island_s: float, min_run_s: float) -> list[Run]:
+    """``runs`` with each et run split around the ``labelled`` stretches inside it, then smoothed."""
+    pieces: list[Run] = []
+    for run in runs:
+        if run.lang != "et":
+            pieces.append(run)
+            continue
+        cursor = run.start
+        for stretch in sorted(
+            (x for x in labelled if run.start <= x.start and x.end <= run.end), key=lambda x: x.start
+        ):
+            if stretch.start > cursor:
+                pieces.append(Run("et", cursor, stretch.start))
+            pieces.append(stretch)
+            cursor = stretch.end
+        if cursor < run.end:
+            pieces.append(Run("et", cursor, run.end))
+    return smooth(pieces, min_island_s, min_run_s)
+
+
+def _cached_stretch_langs(wav: Path, stretches: Sequence[Run], cache: Path = CACHE) -> list[str]:
+    path = cache / wav.stem / "c_stretches.json"
+    known: dict[str, str] = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    scorer: RestrictedLid | None = None
+    for stretch in stretches:
+        key = f"{stretch.start}:{stretch.end}"
+        if key not in known:
+            scorer = scorer or RestrictedLid(languages=("en", "ja"))
+            known[key] = stretch_lang(window_probs(wav, [stretch], scorer))
+    path.write_text(json.dumps(known), encoding="utf-8")
+    return [known[f"{s.start}:{s.end}"] for s in stretches]
+
+
 def approaches(mixed: MixedConfig) -> dict[str, Approach]:
     island, min_run = mixed.min_island_seconds, mixed.min_run_seconds
 
@@ -285,8 +355,17 @@ def approaches(mixed: MixedConfig) -> dict[str, Approach]:
         runs = text_runs(et)
         return relabel(runs, _cached_window_probs(wav, runs), island, min_run)[level]
 
+    def c(wav: Path, et: Sequence[Segment]) -> list[Run]:
+        runs = text_runs(et)
+        stretches = flagged_stretches(et, runs)
+        langs = _cached_stretch_langs(wav, stretches)
+        LOGGER.info("%s: %d flagged stretches %s", wav.stem, len(stretches), langs)
+        labelled = [Run(lang, s.start, s.end) for s, lang in zip(stretches, langs, strict=True)]
+        return overlay(runs, labelled, island, min_run)
+
     return {
         "a": lambda _wav, et: text_runs(et),
+        "c": c,
         "b": lambda wav, et: b(wav, et, 0),
         "b-run": lambda wav, et: b(wav, et, 1),
     }

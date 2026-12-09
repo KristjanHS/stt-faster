@@ -14,12 +14,16 @@ from scripts.lid_bakeoff import (
     NO_LABEL,
     Truth,
     et_segments,
+    flagged_stretches,
     load_truth,
+    non_estonian,
+    overlay,
     parse_time,
     relabel,
     run_windows,
     runs_from_log,
     score_file,
+    stretch_lang,
     trim,
     window_probs,
 )
@@ -196,3 +200,46 @@ def test_window_probs_skips_low_speech_windows_and_non_et_runs() -> None:
     probs = window_probs(Path("x.wav"), runs, scorer, reader, share=lambda audio: 0.1 if audio[0] == 0.0 else 0.15)
     assert probs == {0.0: None, 30.0: JA}
     assert scored == [30.0]
+
+
+def _seg(start: float, end: float, text: str, logprob: float = -0.3) -> dict[str, object]:
+    return {"start": start, "end": end, "text": text, "avg_logprob": logprob}
+
+
+def test_non_estonian_on_low_logprob_or_few_estonian_function_words() -> None:
+    assert not non_estonian(_seg(0, 1, "ja see on nagu väga hea"))
+    assert non_estonian(_seg(0, 1, "ja see on nagu väga hea", logprob=-0.81))
+    # 1 of 20 words is exactly 5 %: kept; 1 of 21 is under it: flagged
+    assert not non_estonian(_seg(0, 1, "ja " + "sumimasen " * 19))
+    assert non_estonian(_seg(0, 1, "ja " + "sumimasen " * 20))
+
+
+def test_flagged_stretches_merge_consecutive_flags_inside_one_et_run() -> None:
+    runs = [Run("et", 0.0, 100.0), Run("en", 100.0, 200.0), Run("et", 200.0, 300.0)]
+    segments = [
+        _seg(0, 10, "ja see on"),
+        _seg(10, 30, "sumimasen"),
+        _seg(30, 45, "arigato"),  # 10-45: 35 s, kept
+        _seg(45, 60, "ja see on"),
+        _seg(60, 80, "konnichiwa"),  # 20 s alone: dropped
+        _seg(80, 100, "ja see on"),
+        _seg(100, 200, "the and of"),  # en run: never flagged
+        _seg(200, 240, "sumimasen"),  # 40 s, kept
+    ]
+    assert flagged_stretches(segments, runs) == [Run("et", 10.0, 45.0), Run("et", 200.0, 240.0)]
+
+
+def test_stretch_lang_sums_window_probs_and_keeps_et_without_speech() -> None:
+    assert stretch_lang({0.0: {"en": 0.6, "ja": 0.4}, 30.0: {"en": 0.1, "ja": 0.9}, 60.0: None}) == "ja"
+    assert stretch_lang({0.0: None}) == "et"
+
+
+def test_overlay_splits_et_runs_around_labelled_stretches() -> None:
+    runs = [Run("et", 0.0, 300.0), Run("en", 300.0, 400.0)]
+    labelled = [Run("ja", 100.0, 180.0), Run("en", 220.0, 250.0)]  # 30 s en stretch: under min run, back to et
+    assert overlay(runs, labelled, 30.0, 60.0) == [
+        Run("et", 0.0, 100.0),
+        Run("ja", 100.0, 180.0),
+        Run("et", 180.0, 300.0),
+        Run("en", 300.0, 400.0),
+    ]
