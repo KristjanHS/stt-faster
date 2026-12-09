@@ -58,7 +58,7 @@ class RouteConfig:
 
 @dataclass(frozen=True)
 class MixedConfig:
-    english_preset: str = "en-distil"
+    english_preset: str = "large8gb"
     min_island_seconds: float = 30.0
     min_run_seconds: float = 60.0
 

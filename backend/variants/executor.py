@@ -452,7 +452,6 @@ def _run_transcription(
     metrics_collector: Callable[[TranscriptionMetrics], None] | None,
     can_track_skips: bool,
     log_label: str,
-    drop_no_speech_prob: float | None = None,
     diarize: bool = False,
     num_speakers: int = 2,
     diarize_runner: Any = None,
@@ -536,7 +535,6 @@ def _run_transcription(
         no_speech_threshold=no_speech_threshold,
         logprob_threshold=logprob_threshold,
         reporter=reporter,
-        drop_no_speech_prob=drop_no_speech_prob,
     )
 
     whisper_elapsed_min = (time.time() - transcribe_start) / 60
@@ -719,7 +717,6 @@ def transcribe_with_baseline_params(
         # Baseline doesn't know what thresholds the library applied — refuse to
         # invent a skip count.
         can_track_skips=False,
-        drop_no_speech_prob=transcription_config.drop_no_speech_prob,
         log_label="baseline",
         diarize=diarize,
         num_speakers=num_speakers,
@@ -847,7 +844,6 @@ def transcribe_with_minimal_params(
         transcribe_kwargs=transcribe_kwargs,
         metrics_collector=metrics_collector,
         can_track_skips=can_track_skips,
-        drop_no_speech_prob=transcription_config.drop_no_speech_prob,
         log_label="minimal",
         diarize=diarize,
         num_speakers=num_speakers,

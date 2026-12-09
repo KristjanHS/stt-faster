@@ -16,6 +16,7 @@ import pytest
 
 from backend.autopilot import (
     AutopilotConfig,
+    MixedConfig,
     SliceResult,
     WhisperScorer,
     _grep_marker,
@@ -63,6 +64,7 @@ def test_example_config_loads_routes_and_code_map() -> None:
     assert cfg.routes["en-ja"].preset == "large8gb"
     assert cfg.routes["et"].preset is None
     assert cfg.slice_positions == (0.25, 0.5, 0.75)
+    assert cfg.mixed == MixedConfig()  # a config without [mixed] runs the example's values
 
 
 def test_stable_wavs_skips_fresh_and_non_wav(tmp_path: Path) -> None:
@@ -341,7 +343,7 @@ def test_et_first_retranscribes_english_runs_and_delivers_one_stitched_txt(tmp_p
     assert [english[english.index(flag) + 1] for flag in ("--language", "--output-format", "--preset")] == [
         "en",
         "json",
-        "en-distil",
+        "large8gb",
     ]
     assert "--no-diarize" in english
     assert [p.name for p in cfg.inbox.iterdir()] == ["mix.txt"]

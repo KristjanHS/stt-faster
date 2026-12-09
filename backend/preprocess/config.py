@@ -301,8 +301,6 @@ class TranscriptionConfig:
     compression_ratio_threshold: float = 2.4
     logprob_threshold: float = -1.0
     no_speech_threshold: float = 0.5
-    # Not a faster-whisper kwarg: collect_segments drops segments at/above it (None = keep all)
-    drop_no_speech_prob: float | None = None
 
     # Decoding parameters
     length_penalty: float = 1.0
