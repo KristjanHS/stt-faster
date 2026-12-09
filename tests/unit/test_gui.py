@@ -169,7 +169,7 @@ def test_find_outputs_matches_stem_case_insensitively(tmp_path: Path) -> None:
     assert find_outputs(tmp_path / "work", {"Meeting": original}) == {original: produced}
 
 
-def test_build_command_mirrors_teams_bat(tmp_path: Path) -> None:
+def test_build_command_runs_the_autopilot_variant(tmp_path: Path) -> None:
     cmd = build_command(tmp_path, GUI_PROFILES["English"], timestamps=False)
     tail = cmd[cmd.index("process") :]
     assert tail == [
@@ -178,7 +178,7 @@ def test_build_command_mirrors_teams_bat(tmp_path: Path) -> None:
         "--preset",
         "en-distil",
         "--variant",
-        "61",
+        "52",
         "--language",
         "en",
         "--output-format",

@@ -21,6 +21,15 @@ def _baseline_with(**overrides: object) -> TranscriptionConfig:
     return config
 
 
+SILENCE_DROP_NO_SPEECH_PROB = 0.9
+
+
+def _dropping_silence(config: TranscriptionConfig) -> TranscriptionConfig:
+    """Drop segments with ``no_speech_prob >= SILENCE_DROP_NO_SPEECH_PROB``; a plain attribute, never a kwarg."""
+    config.drop_no_speech_prob = SILENCE_DROP_NO_SPEECH_PROB
+    return config
+
+
 def _get_all_variants() -> list[Variant]:
     """Return all defined variants (both active and inactive).
 
@@ -70,7 +79,7 @@ def _get_all_variants() -> list[Variant]:
                     config=VolumeLimiterStepConfig(volume_db=1.0),
                 ),
             ],
-            transcription_config=create_baseline_config(),
+            transcription_config=_dropping_silence(create_baseline_config()),
         ),
         # Variant 42: Variant 36 + patience=1.1
         Variant(
@@ -196,7 +205,7 @@ def _get_all_variants() -> list[Variant]:
             name="noamp_beam7_pat12_rep105",
             number=61,
             preprocess_steps=[],
-            transcription_config=_baseline_with(beam_size=7, patience=1.2, repetition_penalty=1.05),
+            transcription_config=_dropping_silence(_baseline_with(beam_size=7, patience=1.2, repetition_penalty=1.05)),
         ),
         # Variant 62: Variant 57 without volume amplification
         Variant(

@@ -1,8 +1,9 @@
-"""Autopilot premise: single-variant `process` leaves processed/<stem>.txt + the wav, top level only."""
+"""Autopilot premise: single-variant `process` leaves processed/<stem>.txt + .json + the wav, top level only."""
 
 from __future__ import annotations
 
 import argparse
+import json
 import shutil
 from pathlib import Path
 from types import SimpleNamespace
@@ -24,11 +25,12 @@ def test_single_variant_process_writes_txt_next_to_wav_in_processed(tmp_path: Pa
     shutil.copy2(Path(__file__).resolve().parents[1] / "test_short.mp3", stage / "Talk 07.12.mp3")
     shutil.copy2(stage / "Talk 07.12.mp3", stage / "nested" / "other.mp3")
     args: argparse.Namespace = create_parser().parse_args(
-        ["process", str(stage), "--language", "et", "--output-format", "txt", "--variant", "52", "--no-diarize"]
+        ["process", str(stage), "--language", "et", "--output-format", "both", "--variant", "52", "--no-diarize"]
     )
     rc = cmd_process(args, run_log_path=tmp_path / "runs.jsonl", model_picker=lambda _preset: _FakeModel())
     assert rc == 0
     assert "tere" in (stage / "processed" / "Talk 07.12.txt").read_text()
+    assert json.loads((stage / "processed" / "Talk 07.12.json").read_text())["segments"][0]["text"] == "tere"
     assert (stage / "processed" / "Talk 07.12.mp3").exists()
     assert (stage / "nested" / "other.mp3").exists()
     assert not (stage / "processed" / "other.txt").exists()

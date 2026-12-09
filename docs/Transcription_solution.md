@@ -186,7 +186,7 @@ A CPU-isolation canary (`tests/unit/test_no_transitive_cuda.py`) asserts `nvidia
 
 ### Windows app (GUI + installer)
 
-- `backend/gui.py`: `GUI_PROFILES` = Estonian→`et-large`, English→`en-distil`, Mixed EN/JA→`large8gb` + `--language en+ja` (per-segment detect limited to those codes; `multi` = all 99), all variant 61 (VAD off); config + HF token in `%APPDATA%\stt-faster`.
+- `backend/gui.py`: `GUI_PROFILES` = Estonian→`et-large`, English→`en-distil`, Mixed EN/JA→`large8gb` + `--language en+ja` (per-segment detect limited to those codes; `multi` = all 99), all variant 52 like autopilot (+1.0 dB limiter; drops segments with `no_speech_prob ≥ 0.9`); config + HF token in `%APPDATA%\stt-faster`.
 - `installer/setup_gui.py` fetches uv, source, deps, models, ffmpeg+ffprobe into `%LOCALAPPDATA%\stt-faster`; built by `installer/build_installer.bat`, shipped via `make release V=X.Y.Z` (CI attaches the exe).
 - GPU mode (Windows only; dev venvs stay explicit): `nvidia-smi` vs `MIN_GPU_DRIVER`/`MIN_GPU_VRAM_MIB` → `device=cuda` + `gpu-win` extra (cuBLAS/cuDNN wheels, no torch); a failed GPU job re-runs once on CPU.
 - Design history: `docs/plans/archive/2026-09-25-windows-installer-gui-design.md`.

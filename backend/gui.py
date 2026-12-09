@@ -45,7 +45,7 @@ from backend.progress import (
 LOGGER = logging.getLogger(__name__)
 
 APP_NAME = "stt-faster"
-GUI_VARIANT = 61
+GUI_VARIANT = 52  # autopilot's variant: +1.0 dB limiter, drops segments with no_speech_prob >= 0.9
 PYANNOTE_MODULE = "pyannote.audio"
 SPEAKERS_MIN, SPEAKERS_MAX, SPEAKERS_DEFAULT = 2, 10, 2  # CLI rejects --num-speakers < 2
 SPEAKERS_WARNING = "Identifying speakers makes transcription take about 2–3 times longer."
@@ -64,7 +64,7 @@ class GuiProfile:
     variant: int = GUI_VARIANT
 
 
-# Estonian/English mirror scripts/windows/transcribe_{estonian,english}_Teams.bat.
+# Presets mirror scripts/windows/transcribe_{estonian,english}_Teams.bat; those bats still run variant 61.
 GUI_PROFILES: dict[str, GuiProfile] = {
     "Estonian": GuiProfile(preset="et-large", language="et"),
     "English": GuiProfile(preset="en-distil", language="en"),

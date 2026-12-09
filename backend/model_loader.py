@@ -144,7 +144,8 @@ class ModelLoader:
         Args:
             device_selector: Device selection strategy (defaults to DeviceSelector)
             model_factory: Factory used to construct WhisperModel (defaults to WhisperModel)
-            require_gpu: Raise GpuRequiredError instead of using the CPU (defaults to `STT_REQUIRE_GPU=1`)
+            require_gpu: Never use the CPU: a CPU device choice raises GpuRequiredError, a failed GPU load
+                raises ModelLoadError (defaults to `STT_REQUIRE_GPU=1`)
         """
         self._device_selector = device_selector or DeviceSelector()
         self._model_factory: Callable[[str, DeviceType, ComputeType], WhisperModel] = (

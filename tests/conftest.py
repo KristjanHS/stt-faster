@@ -9,6 +9,8 @@ import os
 import shutil
 import sys
 import tempfile
+import warnings
+from collections.abc import Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -172,6 +174,19 @@ def _force_joblib_thread_backend() -> None:
 
     joblib_parallel.DEFAULT_BACKEND = "threading"
     joblib_parallel.DEFAULT_THREAD_BACKEND = "threading"
+
+
+@pytest.fixture(autouse=True)
+def _undo_capture_warnings() -> Iterator[None]:
+    """Undo a test's `logging.captureWarnings(True)` (run by `setup_logging` in CLI entry points under test).
+
+    Under `-p no:warnings` nothing else restores `warnings.showwarning`, and a later CliRunner test's warning then
+    goes through logging and its run fails with "I/O operation on closed file".
+    """
+    before = warnings.showwarning
+    yield
+    if warnings.showwarning is not before:
+        logging.captureWarnings(False)
 
 
 @pytest.fixture(scope="session")

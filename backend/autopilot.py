@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import argparse
 import fcntl
+import filecmp
 import gc
+import json
 import logging
 import os
 import re
@@ -18,7 +20,7 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 
 from math import ceil
 
@@ -26,6 +28,7 @@ import numpy as np
 
 from backend.components import FAILED_FOLDER_NAME, PROCESSED_FOLDER_NAME
 from backend.exceptions import GPU_REQUIRED_MARKER, REQUIRE_GPU_ENV, GpuRequiredError
+from backend.language_runs import language_runs, stitch
 from backend.preprocess.io import inspect_audio
 
 LOGGER = logging.getLogger(__name__)
@@ -39,6 +42,8 @@ STAGE_DIR = ".autopilot"
 SAMPLE_RATE = 16_000
 SHORT_WAV_SECONDS = 90.0
 ROUTE_CODE_KEYS = {"et": "et_codes", "en-ja": "en_ja_codes"}
+ENGLISH_ROUTE = "en"
+CUT_PAD_SECONDS = 0.5
 
 
 @dataclass(frozen=True)
@@ -49,6 +54,13 @@ class RouteConfig:
     diarize: bool = True
     num_speakers: int = 2
     preset: str | None = None
+
+
+@dataclass(frozen=True)
+class MixedConfig:
+    english_preset: str = "en-distil"
+    min_island_seconds: float = 30.0
+    min_run_seconds: float = 60.0
 
 
 @dataclass(frozen=True)
@@ -65,6 +77,7 @@ class AutopilotConfig:
     routes: dict[str, RouteConfig]
     ntfy_server: str
     ntfy_topic: str
+    mixed: MixedConfig = MixedConfig()
 
 
 def load_config(path: Path) -> AutopilotConfig:
@@ -87,6 +100,7 @@ def load_config(path: Path) -> AutopilotConfig:
         routes=routes,
         ntfy_server=data["notify"]["ntfy_server"],
         ntfy_topic=data["notify"]["ntfy_topic"],
+        mixed=MixedConfig(**data.get("mixed", {})),
     )
 
 
@@ -192,26 +206,25 @@ def make_detector(
     return detect
 
 
-def decide(
-    results: list[SliceResult], code_routes: dict[str, str], all_routes: tuple[str, ...], min_prob: float
-) -> Decision:
-    """Majority of slices on one route with mean p ≥ min_prob → that route; else every route."""
-    votes = Counter(code_routes[r.lang] for r in results if r.lang in code_routes)
-    if votes:
-        route, count = votes.most_common(1)[0]
-        if count >= len(results) // 2 + 1:
-            agreeing = [r for r in results if code_routes.get(r.lang) == route]
-            lang = Counter(r.lang for r in agreeing).most_common(1)[0][0]
-            prob = sum(r.prob for r in agreeing) / len(agreeing)
-            if prob >= min_prob:
-                return Decision((route,), lang, prob, both=False)
-            return Decision(all_routes, lang, prob, both=True)
+def decide(results: list[SliceResult], ja_codes: frozenset[str], min_prob: float) -> Decision:
+    """Japanese on a slice majority with mean p ≥ min_prob → `en-ja`; a low-p Japanese majority or a Japanese half of
+    the slices → both routes; a Japanese minority (or none) → `et`, as a slice majority is trusted.
+
+    Audio LID calls accented English Estonian or Finnish, so it only picks out Japanese: the `et` pass finds English.
+    """
+    ja = [r for r in results if r.lang in ja_codes]
+    if ja and 2 * len(ja) >= len(results):
+        prob = sum(r.prob for r in ja) / len(ja)
+        if len(ja) >= len(results) // 2 + 1 and prob >= min_prob:
+            return Decision(("en-ja",), ja[0].lang, prob, both=False)
+        return Decision(("et", "en-ja"), ja[0].lang, prob, both=True)
     lang = Counter(r.lang for r in results).most_common(1)[0][0]
     same = [r.prob for r in results if r.lang == lang]
-    return Decision(all_routes, lang, sum(same) / len(same), both=True)
+    return Decision(("et",), lang, sum(same) / len(same), both=False)
 
 
 Runner = Callable[[list[str], Path], int]
+Cutter = Callable[[Path, Path, float, float], None]
 Notifier = Callable[[str, str, str], None]
 
 
@@ -228,16 +241,23 @@ def unique_path(folder: Path, name: str) -> Path:
     return dest
 
 
-def route_argv(route: RouteConfig, stage: Path) -> list[str]:
+def route_argv(route: RouteConfig, stage: Path, output_format: str = "both") -> list[str]:
     argv = [sys.executable, str(MANAGER), "process", str(stage), "--language", route.language]
-    argv += ["--output-format", "txt", "--variant", str(route.variant), "--num-speakers", str(route.num_speakers)]
+    argv += [
+        "--output-format",
+        output_format,
+        "--variant",
+        str(route.variant),
+        "--num-speakers",
+        str(route.num_speakers),
+    ]
     argv += ["--diarize" if route.diarize else "--no-diarize"]
     return argv + (["--preset", route.preset] if route.preset else [])
 
 
-def run_subprocess(argv: list[str], log_path: Path) -> int:
+def run_subprocess(argv: list[str], log_path: Path, base_env: Mapping[str, str] = os.environ) -> int:
     """Runs a route with `STT_REQUIRE_GPU=1`: it raises GpuRequiredError instead of transcribing on the CPU."""
-    env = {**os.environ, REQUIRE_GPU_ENV: "1"}
+    env = {**base_env, REQUIRE_GPU_ENV: "1"}
     with log_path.open("w", encoding="utf-8") as log:
         return subprocess.run(  # nosec B603
             argv, stdout=log, stderr=subprocess.STDOUT, cwd=REPO, env=env, check=False
@@ -261,6 +281,17 @@ def ntfy_notifier(server: str, topic: str) -> Notifier:
             LOGGER.warning("ntfy POST failed: %s", exc)
 
     return notify
+
+
+def cut_wav(src: Path, dest: Path, start: float, length: float) -> None:
+    command = ["ffmpeg", "-nostdin", "-v", "error", "-ss", f"{start:.3f}", "-t", f"{length:.3f}", "-i", str(src)]
+    try:
+        subprocess.run([*command, "-c", "copy", str(dest)], check=True, capture_output=True)  # nosec B603 - fixed argv
+    except subprocess.CalledProcessError as exc:
+        stderr = (exc.stderr or b"").decode("utf-8", errors="replace").strip()
+        raise RuntimeError(
+            f"ffmpeg cut of {src.name} at {start:.1f}s failed (exit {exc.returncode}): {stderr}"
+        ) from exc
 
 
 def _log_tail(path: Path, lines: int = 20) -> str:
@@ -293,21 +324,94 @@ def fail_wav(cfg: AutopilotConfig, wav: Path, report: str, notify: Notifier) -> 
     failed.mkdir(exist_ok=True)
     dest = unique_path(failed, wav.name)
     shutil.move(wav, dest)
-    unique_path(failed, f"{dest.stem}.error.log").write_text(report, encoding="utf-8")
+    _report_failure(dest, wav.name, report, notify)
+
+
+def _report_failure(dest: Path, name: str, report: str, notify: Notifier) -> None:
+    """Write ``<dest stem>.error.log`` next to the failed wav's copy ``dest``, log it and notify once."""
+    unique_path(dest.parent, f"{dest.stem}.error.log").write_text(report, encoding="utf-8")
     first = report.strip().splitlines()[0] if report.strip() else "unknown error"
-    LOGGER.error("FAILED %s: %s", wav.name, first)
-    notify("stt autopilot FAILED", f"FAILED {wav.name}: {first}", "high")
+    LOGGER.error("FAILED %s: %s", name, first)
+    notify("stt autopilot FAILED", f"FAILED {name}: {first}", "high")
 
 
-def recover_orphans(cfg: AutopilotConfig, notify: Notifier, reason: str) -> None:
-    """Wavs left in a hold dir (crash, or an error mid-wav) go to failed/; the hold dir is then removed."""
+def deliver(cfg: AutopilotConfig, txt: Path, name: str) -> None:
+    for folder in (cfg.inbox, cfg.archive):
+        shutil.copy2(txt, unique_path(folder, name))
+
+
+def remove_hold(hold: Path, remove: Callable[[Path], None] = shutil.rmtree) -> None:
+    """Never raises: a Windows-side handle can block a drvfs rmdir for minutes; the next pass retries the removal."""
+    try:
+        remove(hold)
+    except OSError as exc:
+        try:
+            left = sorted(p.name for p in hold.iterdir())
+        except OSError:  # unreadable, or gone meanwhile
+            left = []
+        LOGGER.warning("%s: hold dir not removed (%s); left %s — the next pass retries", hold.name, exc, left)
+
+
+def recover_orphans(
+    cfg: AutopilotConfig, notify: Notifier, reason: str, remove: Callable[[Path], None] = shutil.rmtree
+) -> None:
+    """A hold dir left by a crash, kill or error mid-wav: deliver its finished route txts, fail the wav, remove it.
+
+    A txt in a route's processed/ is finished and undelivered (moved there after the run; process_wav deletes a
+    failed route's and each one it delivers). Salvaged names always carry the route suffix: the hold doesn't say
+    how many routes were planned. A txt that can't be delivered goes to failed/: a broken inbox or archive must
+    not raise here, or every later pass would stop at this hold. Any other OSError keeps that hold (and its wav)
+    for the next pass and moves on to the next hold.
+    """
     stage_root = cfg.input / STAGE_DIR
     if not stage_root.is_dir():
         return
     for hold in sorted(p for p in stage_root.iterdir() if p.is_dir()):
-        for wav in top_level_wavs(hold):
-            fail_wav(cfg, wav, f"{reason}\n", notify)
-        shutil.rmtree(hold)
+        try:
+            _recover_hold(cfg, hold, notify, reason)
+        except OSError as exc:
+            LOGGER.warning("%s: recovery failed (%s); hold kept — the next pass retries", hold.name, exc)
+            continue
+        remove_hold(hold, remove)
+
+
+def _recover_hold(cfg: AutopilotConfig, hold: Path, notify: Notifier, reason: str) -> None:
+    notes = [reason]
+    for txt in sorted(hold.glob(f"*/{PROCESSED_FOLDER_NAME}/*.txt")):
+        name = f"{txt.stem}.{txt.parent.parent.name}.txt"
+        try:
+            deliver(cfg, txt, name)
+        except OSError as exc:
+            failed = cfg.input / FAILED_FOLDER_NAME
+            failed.mkdir(exist_ok=True)
+            shutil.move(txt, unique_path(failed, name))
+            notes.append(f"{name}: delivery failed ({exc}); kept in failed/")
+            continue
+        txt.unlink()  # delivered: a kept hold must not salvage it a second time
+        notes.append(f"salvaged {name} (delivered; no need to re-run that route)")
+        LOGGER.warning("%s: salvaged %s from an unfinished wav", hold.name, name)
+    for wav in top_level_wavs(hold):
+        report = "\n".join(notes) + "\n"
+        copy = _copy_in_failed(cfg, wav)
+        if copy is None:
+            fail_wav(cfg, wav, report, notify)
+            continue
+        LOGGER.warning("%s: %s already in failed/ as %s (the hold refused the move)", hold.name, wav.name, copy.name)
+        if not (copy.parent / f"{copy.stem}.error.log").exists():  # the refused move raised before reporting
+            _report_failure(copy, wav.name, report, notify)
+
+
+def _copy_in_failed(cfg: AutopilotConfig, wav: Path) -> Path | None:
+    """The copy an earlier pass's refused move left: ``failed/<stem>[-N]<suffix>`` with the same bytes."""
+    failed = cfg.input / FAILED_FOLDER_NAME
+    if not failed.is_dir():
+        return None
+    name = re.compile(rf"{re.escape(wav.stem)}(-\d+)?{re.escape(wav.suffix)}")
+    size = wav.stat().st_size
+    for p in sorted(failed.iterdir()):
+        if name.fullmatch(p.name) and p.stat().st_size == size and filecmp.cmp(wav, p, shallow=False):
+            return p
+    return None
 
 
 def _route_summary(log: Path, seconds: float) -> str:
@@ -323,52 +427,147 @@ def _route_summary(log: Path, seconds: float) -> str:
     )
 
 
-def process_wav(cfg: AutopilotConfig, wav: Path, routes: tuple[str, ...], runner: Runner, notify: Notifier) -> bool:
-    hold = cfg.input / STAGE_DIR / wav.stem
-    hold.mkdir(parents=True)
+def process_wav(
+    cfg: AutopilotConfig,
+    wav: Path,
+    routes: tuple[str, ...],
+    runner: Runner,
+    notify: Notifier,
+    remove: Callable[[Path], None] = shutil.rmtree,
+    cut: Cutter = cut_wav,
+) -> bool:
+    stage_root = cfg.input / STAGE_DIR
+    stage_root.mkdir(exist_ok=True)
+    hold = unique_path(stage_root, wav.stem)  # an earlier hold for this stem may not have been removable yet
+    hold.mkdir()
     held = hold / wav.name
     shutil.move(wav, held)
     errors: list[str] = []
     done: list[tuple[Path, str]] = []
+
+    def run(route: RouteConfig, stage: Path, output_format: str = "both") -> tuple[int, Path]:
+        log = hold / f"{route.name}.log"
+        LOGGER.info("%s: running route %s", wav.name, route.name)
+        started = time.monotonic()
+        code = runner(route_argv(route, stage, output_format), log)
+        summary = _route_summary(log, time.monotonic() - started)
+        LOGGER.info("%s: route %s finished — %s", wav.name, route.name, summary)
+        refused = _grep_marker(log)
+        if refused:  # nothing delivered yet: the retry next pass can't duplicate a txt
+            for txt, _name in done:  # a kill before the rmtree must not salvage what the retry redoes
+                txt.unlink()
+            shutil.move(held, unique_path(cfg.input, wav.name))  # untouched: the next pass retries it
+            remove_hold(hold, remove)
+            raise GpuRequiredError(f"{wav.name} route {route.name}", refused)
+        return code, log
+
     for name in routes:
         stage = hold / name
         stage.mkdir()
         _link_or_copy(held, stage / f"{wav.stem}.wav")
-        log = hold / f"{name}.log"
-        LOGGER.info("%s: running route %s", wav.name, name)
-        started = time.monotonic()
-        code = runner(route_argv(cfg.routes[name], stage), log)
-        summary = _route_summary(log, time.monotonic() - started)
-        LOGGER.info("%s: route %s finished — %s", wav.name, name, summary)
-        refused = _grep_marker(log)
-        if refused:  # nothing delivered yet: the retry next pass can't duplicate a txt
-            shutil.move(held, unique_path(cfg.input, wav.name))  # untouched: the next pass retries it
-            shutil.rmtree(hold)
-            raise GpuRequiredError(f"{wav.name} route {name}", refused)
+        code, log = run(cfg.routes[name], stage)
         txt = stage / PROCESSED_FOLDER_NAME / f"{wav.stem}.txt"
         if code == 0 and txt.is_file():
-            done.append((txt, "" if len(routes) == 1 else f".{name}"))
+            done.append((txt, name))
         else:
+            txt.unlink(missing_ok=True)  # untrusted: recover_orphans must not salvage it
             errors.append(f"{name} exit {code}{'' if code else ', no txt'} — {_log_tail(log, 1)}\n{_log_tail(log)}\n")
-    for txt, suffix in done:
-        for folder in (cfg.inbox, cfg.archive):
-            shutil.copy2(txt, unique_path(folder, f"{wav.stem}{suffix}.txt"))
-        LOGGER.info("%s: delivered %s%s.txt", wav.name, wav.stem, suffix)
+    stitched = None
+    if routes == ("et",) and done:
+        stitched, error = _english_runs(cfg, held, done[0][0], run, cut)
+        errors += [error] if error else []
+    if stitched:  # delivered before the et txt is archived: a kill in between duplicates, never loses
+        deliver(cfg, stitched, f"{wav.stem}.txt")
+        LOGGER.info("%s: delivered %s.txt (stitched)", wav.name, wav.stem)
+    for txt, name in done:
+        if stitched:
+            shutil.copy2(txt, unique_path(cfg.archive, f"{wav.stem}.{name}.txt"))
+        else:
+            delivered = f"{wav.stem}.txt" if len(routes) == 1 and not errors else f"{wav.stem}.{name}.txt"
+            deliver(cfg, txt, delivered)
+            LOGGER.info("%s: delivered %s", wav.name, delivered)
+        txt.unlink()  # delivered: a kill before the rmtree must not salvage it a second time
     if errors:
         fail_wav(cfg, held, "\n".join(errors), notify)
     else:
         shutil.move(held, unique_path(cfg.archive, wav.name))
-    shutil.rmtree(hold)
+    remove_hold(hold, remove)
     return not errors
 
 
+def _json_segments(path: Path) -> list[dict[str, Any]]:
+    return json.loads(path.read_text(encoding="utf-8"))["segments"]
+
+
+def _english_runs(
+    cfg: AutopilotConfig,
+    held: Path,
+    et_txt: Path,
+    run: Callable[[RouteConfig, Path, str], tuple[int, Path]],
+    cut: Cutter,
+) -> tuple[Path | None, str]:
+    """The et transcript with its English runs re-transcribed in one English route run, as `<hold>/<stem>.txt`.
+
+    (None, "") when the et JSON has no English run or can't be read; (None, report) when the English route fails.
+    """
+    stem = held.stem
+    try:
+        et = _json_segments(et_txt.with_suffix(".json"))
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        LOGGER.warning("%s: et JSON unreadable (%s); delivering the et txt", stem, exc)
+        return None, ""
+    runs = language_runs(et, cfg.mixed.min_island_seconds, cfg.mixed.min_run_seconds)
+    LOGGER.info("%s: runs %s", stem, ", ".join(f"{r.lang} {r.start / 60:.1f}-{r.end / 60:.1f} min" for r in runs))
+    starts = [max(0.0, r.start - CUT_PAD_SECONDS) for r in runs if r.lang == "en"]
+    ends = [r.end + CUT_PAD_SECONDS for r in runs if r.lang == "en"]
+    if not starts:
+        return None, ""
+    route = RouteConfig(ENGLISH_ROUTE, "en", cfg.routes["et"].variant, diarize=False, preset=cfg.mixed.english_preset)
+    stage = held.parent / route.name
+    stage.mkdir()
+    for i, (start, end) in enumerate(zip(starts, ends, strict=True)):
+        cut(held, stage / f"{stem}.en{i}.wav", start, end - start)
+    code, log = run(route, stage, "json")
+    if code:
+        return None, f"{route.name} exit {code} — {_log_tail(log, 1)}\n{_log_tail(log)}\n"
+    en: list[dict[str, Any]] = []
+    try:
+        for i, start in enumerate(starts):
+            segments = _json_segments(stage / PROCESSED_FOLDER_NAME / f"{stem}.en{i}.json")
+            en += [{**s, "start": s["start"] + start, "end": s["end"] + start} for s in segments]
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        return None, f"{route.name}: unreadable output ({exc})\n{_log_tail(log)}\n"
+    from backend.transcribe import format_segments_as_text  # heavy import, needed only here
+
+    out = held.parent / f"{stem}.txt"
+    out.write_text(format_segments_as_text(stitch(et, en, runs)), encoding="utf-8")
+    return out, ""
+
+
 _REFUSAL = re.compile(rf"GpuRequiredError: {GPU_REQUIRED_MARKER}: (.*)")
+_REFUSED = re.compile(rf"(.*) would run on the CPU \((.*)\); {REQUIRE_GPU_ENV}=1")
 
 
 def _grep_marker(log: Path) -> str:
-    """The refusal reason from a route log ("" when the route didn't refuse the CPU)."""
+    """The refusal reason from a route log as `<what>: <why>` ("" when the route didn't refuse the CPU)."""
     found = _REFUSAL.findall(_log_tail(log, 400))
-    return found[-1].strip() if found else ""
+    if not found:
+        return ""
+    text = found[-1].strip()
+    refused = _REFUSED.fullmatch(text)
+    return f"{refused[1]}: {refused[2]}" if refused else text
+
+
+def require_diarize_cuda(cfg: AutopilotConfig, cuda_available: Callable[[], bool] | None = None) -> None:
+    """A diarizing route needs torch's CUDA too: refuse before whisper spends a full run on a file it can't finish."""
+    if not any(route.diarize for route in cfg.routes.values()):
+        return
+    if cuda_available is None:
+        import torch
+
+        cuda_available = torch.cuda.is_available
+    if not cuda_available():
+        raise GpuRequiredError("diarization", "torch sees no CUDA device")
 
 
 def run_pass(
@@ -382,6 +581,8 @@ def run_pass(
     release: Callable[[], None] = lambda: None,
     lock_path: Path = LOCK_PATH,
     now: Callable[[], float] = time.time,
+    remove: Callable[[Path], None] = shutil.rmtree,
+    cut: Cutter = cut_wav,
 ) -> int:
     send = notify or ntfy_notifier(cfg.ntfy_server, cfg.ntfy_topic)
     with lock_path.open("w") as lock:
@@ -402,7 +603,7 @@ def run_pass(
                 LOGGER.info("would ingest %s", wav.name)
             wavs += top_level_wavs(cfg.input)
         else:
-            recover_orphans(cfg, send, "recovered from an interrupted pass")
+            recover_orphans(cfg, send, "recovered from an interrupted pass", remove)
             ingest(cfg, now())
             wavs = top_level_wavs(cfg.input)
         if not wavs:
@@ -410,10 +611,10 @@ def run_pass(
         try:
             prepare()
         except Exception as exc:
-            LOGGER.exception("LID model load failed")
+            LOGGER.exception("GPU pre-check failed (diarization CUDA, LID model load)")
             if not dry_run:
                 title = "stt autopilot STOPPED: no GPU" if isinstance(exc, GpuRequiredError) else "stt autopilot FAILED"
-                send(title, f"FAILED LID model: {exc}\nFiles stay in input/; the next pass retries.", "high")
+                send(title, f"FAILED pre-check: {exc}\nFiles stay in input/; the next pass retries.", "high")
             return 1
         decisions = [(wav, _detect(cfg, wav, detector)) for wav in wavs]
         release()
@@ -425,19 +626,27 @@ def run_pass(
                 LOGGER.warning("%s left input/ during the pass (manual run?); skipped", wav.name)
                 continue
             try:
-                ok = _route_wav(cfg, wav, decision, runner, send) and ok
+                ok = _route_wav(cfg, wav, decision, runner, send, remove, cut) and ok
             except GpuRequiredError as exc:
                 LOGGER.error("STOPPED: %s — remaining files stay in input/ for the next pass", exc)
                 send("stt autopilot STOPPED: no GPU", f"{exc}\nPass stopped; files stay in input/.", "urgent")
                 return 1
             except Exception as exc:
                 LOGGER.exception("%s: pass error", wav.name)
-                recover_orphans(cfg, send, f"pass error: {exc}")
+                recover_orphans(cfg, send, f"pass error: {exc}", remove)
                 ok = False
         return 0 if ok else 1
 
 
-def _route_wav(cfg: AutopilotConfig, wav: Path, decision: Decision | str, runner: Runner, send: Notifier) -> bool:
+def _route_wav(
+    cfg: AutopilotConfig,
+    wav: Path,
+    decision: Decision | str,
+    runner: Runner,
+    send: Notifier,
+    remove: Callable[[Path], None] = shutil.rmtree,
+    cut: Cutter = cut_wav,
+) -> bool:
     if isinstance(decision, str):
         fail_wav(cfg, wav, decision, send)
         return False
@@ -445,7 +654,7 @@ def _route_wav(cfg: AutopilotConfig, wav: Path, decision: Decision | str, runner
         send(
             "stt autopilot BOTH ROUTES", f"BOTH ROUTES {wav.name} (top: {decision.lang} {decision.prob:.2f})", "default"
         )
-    return process_wav(cfg, wav, decision.routes, runner, send)
+    return process_wav(cfg, wav, decision.routes, runner, send, remove, cut)
 
 
 def _detect(cfg: AutopilotConfig, wav: Path, detector: Detector) -> Decision | str:
@@ -456,8 +665,9 @@ def _detect(cfg: AutopilotConfig, wav: Path, detector: Detector) -> Decision | s
         return f"detect failed: {exc}\n"
     for r in results:
         LOGGER.info("  %s  slice @%6.0fs  %s %.2f", wav.name, r.start, r.lang, r.prob)
-    decision = decide(results, cfg.code_routes, tuple(cfg.routes), cfg.min_prob)
-    flag = "  [REVIEW]" if decision.both else ""  # a 2/3 slice majority is trusted as is
+    ja_codes = frozenset(code for code, route in cfg.code_routes.items() if route == "en-ja") - {"en"}
+    decision = decide(results, ja_codes, cfg.min_prob)
+    flag = "  [REVIEW]" if decision.both else ""
     LOGGER.info("%s → %s (top: %s %.2f)%s", wav.name, " + ".join(decision.routes), decision.lang, decision.prob, flag)
     return decision
 
@@ -474,7 +684,12 @@ def cmd_autopilot(args: argparse.Namespace) -> int:
     cfg = load_config(Path(args.config))
     scorer = WhisperScorer(cfg.model)
     detector = make_detector(cfg, scorer)
-    return run_pass(cfg, detector=detector, dry_run=args.dry_run, prepare=scorer.load, release=scorer.close)
+
+    def prepare() -> None:
+        require_diarize_cuda(cfg)
+        scorer.load()
+
+    return run_pass(cfg, detector=detector, dry_run=args.dry_run, prepare=prepare, release=scorer.close)
 
 
 _PROGRESS = re.compile(r"⌛ Transcription progress: ([\d.]+)/([\d.]+) min .*elapsed ([\d.]+) min")
@@ -492,16 +707,19 @@ def status_lines(cfg: AutopilotConfig, duration: Callable[[Path], float] = wav_d
     lines: list[str] = []
     remaining, speed = 0.0, None
     stage_root = cfg.input / STAGE_DIR
-    holds = sorted(p for p in stage_root.iterdir() if p.is_dir()) if stage_root.is_dir() else []
-    for hold in holds:
+    holds: list[Path] = []
+    for hold in sorted(p for p in stage_root.iterdir() if p.is_dir()) if stage_root.is_dir() else []:
         try:
             logs = sorted(hold.glob("*.log"), key=lambda p: p.stat().st_mtime)
             wavs = top_level_wavs(hold)
+            text = _log_tail(logs[-1], 400) if logs else ""
         except FileNotFoundError:  # the file finished between listing and reading
             continue
-        total = _minutes(wavs[0], duration) if wavs else None
+        if not wavs:  # a finished wav's hold that wasn't removed: nothing runs there
+            continue
+        holds.append(hold)
+        total = _minutes(wavs[0], duration)
         lines.append(f"NOW     {hold.name}  ({total or 0:.1f} min audio)  route {logs[-1].stem if logs else '?'}")
-        text = _log_tail(logs[-1], 400) if logs else ""
         found = _PROGRESS.findall(text)
         if found:
             done, of, elapsed = (float(x) for x in found[-1])

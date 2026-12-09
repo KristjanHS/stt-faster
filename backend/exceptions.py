@@ -43,7 +43,10 @@ def gpu_required(env: Mapping[str, str] = os.environ) -> bool:
 
 
 class GpuRequiredError(ModelLoadError):
-    """A model would run on the CPU while `STT_REQUIRE_GPU=1`; raised instead of the CPU fallback."""
+    """A model would run on the CPU while `STT_REQUIRE_GPU=1`; raised instead of loading it there.
+
+    Only for a CPU device choice; a GPU load that errors is a plain ModelLoadError (the file fails, the pass goes on).
+    """
 
     def __init__(self, what: str, reason: str) -> None:
         super().__init__(f"{GPU_REQUIRED_MARKER}: {what} would run on the CPU ({reason}); {REQUIRE_GPU_ENV}=1")

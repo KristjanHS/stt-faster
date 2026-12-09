@@ -545,11 +545,13 @@ def collect_segments(
     total_audio_duration: float | None,
     transcribe_start: float,
     reporter: ProgressReporter = REPORTER,
+    drop_no_speech_prob: float | None = None,
 ) -> tuple[list[dict[str, Any]], int, list[dict[str, Any]]]:
     """Drain the faster-whisper segment iterator into a payload list + skip stats.
 
     Returns ``(segment_payloads, no_speech_skips, no_speech_skip_windows)``; with either threshold
     ``None`` no segment is matched against the no-speech heuristic and the skip stats are ``(0, [])``.
+    A segment with ``no_speech_prob >= drop_no_speech_prob`` is left out of the payloads.
     """
     segment_payloads: list[dict[str, Any]] = []
     no_speech_skips = 0
@@ -558,7 +560,18 @@ def collect_segments(
     last_progress_log = transcribe_start
 
     for segment in segments:
-        segment_payloads.append(segment_to_payload(segment))
+        no_speech_prob = getattr(segment, "no_speech_prob", None)
+        if drop_no_speech_prob is not None and no_speech_prob is not None and no_speech_prob >= drop_no_speech_prob:
+            LOGGER.info(
+                "Dropped segment %.2f-%.2f (no_speech_prob %.2f, avg_logprob %s): %r",
+                getattr(segment, "start", 0.0),
+                getattr(segment, "end", 0.0),
+                no_speech_prob,
+                getattr(segment, "avg_logprob", None),
+                segment.text.strip()[:40],
+            )
+        else:
+            segment_payloads.append(segment_to_payload(segment))
 
         if no_speech_threshold is not None and logprob_threshold is not None:
             skip_window = _no_speech_match(segment, no_speech_threshold, logprob_threshold)
@@ -816,6 +829,7 @@ def transcribe(
             total_audio_duration=total_audio_duration,
             transcribe_start=transcribe_start,
             reporter=reporter,
+            drop_no_speech_prob=transcription_config.drop_no_speech_prob,
         )
 
         whisper_elapsed_min = (time.time() - transcribe_start) / 60

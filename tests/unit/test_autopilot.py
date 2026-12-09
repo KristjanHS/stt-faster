@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import fcntl
+import json
 import os
+import shutil
 import sys
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 from pathlib import Path
 
@@ -22,6 +25,8 @@ from backend.autopilot import (
     decide,
     load_config,
     make_detector,
+    remove_hold,
+    require_diarize_cuda,
     run_pass,
     slice_windows,
     stable_wavs,
@@ -31,7 +36,7 @@ from backend.exceptions import GpuRequiredError
 from scripts.transcribe_manager import create_parser
 
 EXAMPLE = Path(__file__).resolve().parents[2] / "scripts" / "autopilot.example.toml"
-CODES = {"et": "et", "fi": "et", "en": "en-ja", "ja": "en-ja"}
+JA = frozenset({"ja"})
 BOTH = ("et", "en-ja")
 
 
@@ -54,7 +59,7 @@ def _r(lang: str, prob: float = 0.9) -> SliceResult:
 
 def test_example_config_loads_routes_and_code_map() -> None:
     cfg = load_config(EXAMPLE)
-    assert cfg.code_routes == CODES
+    assert cfg.code_routes == {"et": "et", "fi": "et", "en": "en-ja", "ja": "en-ja"}
     assert cfg.routes["en-ja"].preset == "large8gb"
     assert cfg.routes["et"].preset is None
     assert cfg.slice_positions == (0.25, 0.5, 0.75)
@@ -84,22 +89,30 @@ def test_short_wav_is_one_whole_file_slice() -> None:
     [
         (["et", "et", "et"], ("et",), False),
         (["fi", "et", "en"], ("et",), False),
-        (["en", "ja", "et"], ("en-ja",), False),
-        (["et", "en", "de"], BOTH, True),
-        (["de", "de", "de"], BOTH, True),
-        (["en"], ("en-ja",), False),
+        (["en", "en", "en"], ("et",), False),
+        (["ja", "ja", "en"], ("en-ja",), False),
+        (["et", "ja", "et"], ("et",), False),
+        (["et", "ja", "de"], ("et",), False),
+        (["et", "ja"], BOTH, True),
+        (["de", "de", "de"], ("et",), False),
+        (["ja"], ("en-ja",), False),
     ],
 )
 def test_vote_routes(langs: list[str], routes: tuple[str, ...], both: bool) -> None:
-    decision = decide([_r(lang) for lang in langs], CODES, BOTH, 0.5)
+    decision = decide([_r(lang) for lang in langs], JA, 0.5)
     assert (decision.routes, decision.both) == (routes, both)
 
 
-def test_low_mean_prob_runs_both_routes() -> None:
-    decision = decide([_r("et", 0.4), _r("et", 0.5), _r("en", 0.9)], CODES, BOTH, 0.5)
+def test_low_mean_prob_japanese_runs_both_routes() -> None:
+    decision = decide([_r("ja", 0.4), _r("ja", 0.5), _r("en", 0.9)], JA, 0.5)
     assert decision.routes == BOTH
-    assert decision.lang == "et"
+    assert decision.lang == "ja"
     assert decision.prob == pytest.approx(0.45)
+
+
+def test_japanese_minority_reports_the_top_language() -> None:
+    decision = decide([_r("et", 0.8), _r("ja", 0.9), _r("et", 0.6)], JA, 0.5)
+    assert (decision.lang, decision.prob) == ("et", pytest.approx(0.7))
 
 
 def test_detector_scores_each_window(tmp_path: Path) -> None:
@@ -145,11 +158,18 @@ def test_cli_parses_autopilot_once() -> None:
 
 
 class _FakeProcess:
-    """Stands in for `transcribe_manager.py process`: writes processed/<stem>.txt unless told to fail."""
+    """Stands in for `transcribe_manager.py process`: writes processed/<stem>.txt (+ .json given per route, or per
+    route and wav stem)."""
 
-    def __init__(self, fail_routes: tuple[str, ...] = (), exit_code: int = 0) -> None:
+    def __init__(
+        self,
+        fail_routes: tuple[str, ...] = (),
+        exit_code: int = 0,
+        jsons: Mapping[str, str | Mapping[str, str]] | None = None,
+    ) -> None:
         self.fail_routes = fail_routes
         self.exit_code = exit_code
+        self.jsons = jsons or {}
         self.calls: list[list[str]] = []
 
     def __call__(self, argv: list[str], log_path: Path) -> int:
@@ -158,15 +178,27 @@ class _FakeProcess:
         if stage.name in self.fail_routes:
             log_path.write_text("loading model\nCUDA out of memory\n", encoding="utf-8")
             return 1
+        output_format = argv[argv.index("--output-format") + 1]
         (stage / "processed").mkdir()
         for wav in stage.glob("*.wav"):
-            (stage / "processed" / f"{wav.stem}.txt").write_text(stage.name, encoding="utf-8")
+            if output_format != "json":
+                (stage / "processed" / f"{wav.stem}.txt").write_text(stage.name, encoding="utf-8")
+            if output_format != "txt" and stage.name in self.jsons:
+                body = self.jsons[stage.name]
+                text = body if isinstance(body, str) else body[wav.stem]
+                (stage / "processed" / f"{wav.stem}.json").write_text(text, encoding="utf-8")
             wav.rename(stage / "processed" / wav.name)
         return self.exit_code
 
 
 def _real_pass(
-    cfg: AutopilotConfig, tmp: Path, langs: list[str], runner: _FakeProcess, sent: list[tuple[str, str, str]]
+    cfg: AutopilotConfig,
+    tmp: Path,
+    langs: list[str],
+    runner: _FakeProcess,
+    sent: list[tuple[str, str, str]],
+    remove: Callable[[Path], None] = shutil.rmtree,
+    cut: Callable[[Path, Path, float, float], None] | None = None,
 ) -> int:
     return run_pass(
         cfg,
@@ -176,7 +208,93 @@ def _real_pass(
         notify=lambda *msg: sent.append(msg),
         lock_path=tmp / "lock",
         now=lambda: 10_000.0,
+        remove=remove,
+        cut=cut or _FakeCut(),
     )
+
+
+class _FakeCut:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, float, float]] = []
+
+    def __call__(self, _src: Path, dest: Path, start: float, length: float) -> None:
+        self.calls.append((dest.name, start, length))
+        dest.write_bytes(b"x")
+
+
+def _refuse_removal(path: Path) -> None:
+    raise PermissionError(13, "Permission denied", str(path))
+
+
+def test_unremovable_hold_never_fails_the_pass_and_the_next_pass_clears_it(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path)
+    for name in ("a.wav", "b.wav"):
+        _touch(cfg.input / name, 9_000.0)
+    runner, sent = _FakeProcess(), list[tuple[str, str, str]]()
+    assert _real_pass(cfg, tmp_path, ["et"] * 3, runner, sent, remove=_refuse_removal) == 0
+    assert sorted(p.name for p in cfg.inbox.iterdir()) == ["a.txt", "b.txt"]
+    assert sorted(p.name for p in (cfg.input / ".autopilot").iterdir()) == ["a", "b"]
+    assert status_lines(cfg, duration=lambda _p: 60.0)[0] == "Idle: nothing running, nothing queued."
+    assert _real_pass(cfg, tmp_path, ["et"] * 3, runner, sent) == 0
+    assert list((cfg.input / ".autopilot").iterdir()) == []
+    assert sent == []
+
+
+def test_leftover_unremovable_hold_never_wedges_its_stem(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path)
+    (cfg.input / ".autopilot" / "a").mkdir(parents=True)  # an earlier a.wav's hold a Windows handle still pins
+    _touch(cfg.input / "a.wav", 9_000.0)
+    runner, sent = _FakeProcess(), list[tuple[str, str, str]]()
+    assert _real_pass(cfg, tmp_path, ["et"] * 3, runner, sent, remove=_refuse_removal) == 0
+    assert sorted(p.name for p in cfg.inbox.iterdir()) == ["a.txt"]
+    assert (cfg.archive / "a.wav").exists()
+    assert sent == []
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root ignores the read-only hold, so nothing pins a.wav")
+def test_unmovable_orphan_keeps_its_hold_and_later_holds_still_recover(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path)
+    for stem in ("a", "b"):
+        (cfg.input / ".autopilot" / stem).mkdir(parents=True)
+        (cfg.input / ".autopilot" / stem / f"{stem}.wav").write_bytes(b"x")
+    pinned = cfg.input / ".autopilot" / "a"
+    pinned.chmod(0o555)  # a.wav can't be moved out to failed/
+    sent = list[tuple[str, str, str]]()
+    try:
+        assert _real_pass(cfg, tmp_path, ["et"], _FakeProcess(), sent) == 0  # raised PermissionError before
+        assert _real_pass(cfg, tmp_path, ["et"], _FakeProcess(), sent) == 0  # copied a-1.wav before
+        assert (pinned / "a.wav").exists()
+    finally:
+        pinned.chmod(0o755)
+    failed = cfg.input / "failed"
+    assert sorted(p.name for p in failed.glob("*.wav")) == ["a.wav", "b.wav"]
+    assert [p.name for p in failed.glob("a*.error.log")] == ["a.error.log"]  # the refused move never reported
+    assert [body for _title, body, _prio in sent if body.startswith("FAILED a.wav")] == [
+        f"FAILED a.wav: {(failed / 'a.error.log').read_text().splitlines()[0]}"
+    ]
+    assert sorted(p.name for p in (cfg.input / ".autopilot").iterdir()) == ["a"]
+
+
+def test_orphan_sharing_stem_and_size_with_a_different_failed_wav_is_still_moved(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path)
+    (cfg.input / "failed").mkdir()
+    (cfg.input / "failed" / "a.wav").write_bytes(b"x")  # an older, different recording
+    (cfg.input / ".autopilot" / "a").mkdir(parents=True)
+    (cfg.input / ".autopilot" / "a" / "a.wav").write_bytes(b"y")
+    assert _real_pass(cfg, tmp_path, ["et"], _FakeProcess(), []) == 0
+    assert (cfg.input / "failed" / "a.wav").read_bytes() == b"x"
+    assert (cfg.input / "failed" / "a-1.wav").read_bytes() == b"y"
+    assert list((cfg.input / ".autopilot").iterdir()) == []
+
+
+def test_remove_hold_never_raises_on_an_unreadable_hold(tmp_path: Path) -> None:
+    hold = tmp_path / "hold"
+    hold.mkdir()
+    hold.chmod(0o000)
+    try:
+        remove_hold(hold, _refuse_removal)
+    finally:
+        hold.chmod(0o755)
 
 
 def test_single_route_archives_wav_and_delivers_txt(tmp_path: Path) -> None:
@@ -192,11 +310,173 @@ def test_single_route_archives_wav_and_delivers_txt(tmp_path: Path) -> None:
     assert sent == []
 
 
-def test_both_routes_deliver_suffixed_txts_and_notify(tmp_path: Path) -> None:
+def _segments(*rows: tuple[float, float, str, str]) -> str:
+    return json.dumps({"segments": [{"start": a, "end": b, "speaker": who, "text": text} for a, b, who, text in rows]})
+
+
+_ET_JSON = _segments(
+    (0, 40, "SPEAKER_00", "Tere, see on meie koosolek ja ma räägin kõigepealt"),
+    (40, 80, "SPEAKER_01", "we are in the stsenaarium and this is the plan"),
+    (80, 120, "SPEAKER_01", "the aktual diskus is about what we have to do"),
+    (120, 160, "SPEAKER_00", "Aitäh, nüüd on kõik ja siis lõpetame"),
+)
+_EN_CUT_JSON = _segments(  # times inside the cut, which starts at 39.5 s
+    (0.0, 0.8, "SPEAKER_07", "padding before the run"),
+    (1.5, 40.5, "SPEAKER_07", "We are in the scenario and this is the plan"),
+    (41.5, 79.5, "SPEAKER_07", "The actual discussion is about what we have to do"),
+)
+
+
+def test_et_first_retranscribes_english_runs_and_delivers_one_stitched_txt(tmp_path: Path) -> None:
     cfg = _cfg(tmp_path)
     _touch(cfg.input / "mix.wav", 9_000.0)
-    runner, sent = _FakeProcess(), list[tuple[str, str, str]]()
-    assert _real_pass(cfg, tmp_path, ["de", "de", "de"], runner, sent) == 0
+    runner, cut, sent = (
+        _FakeProcess(jsons={"et": _ET_JSON, "en": _EN_CUT_JSON}),
+        _FakeCut(),
+        list[tuple[str, str, str]](),
+    )
+    assert _real_pass(cfg, tmp_path, ["fi", "en", "de"], runner, sent, cut=cut) == 0
+    assert cut.calls == [("mix.en0.wav", 39.5, 81.0)]
+    english = runner.calls[1]
+    assert [english[english.index(flag) + 1] for flag in ("--language", "--output-format", "--preset")] == [
+        "en",
+        "json",
+        "en-distil",
+    ]
+    assert "--no-diarize" in english
+    assert [p.name for p in cfg.inbox.iterdir()] == ["mix.txt"]
+    lines = (cfg.inbox / "mix.txt").read_text(encoding="utf-8").splitlines()
+    assert [line.split("] ", 1)[1] for line in lines] == [
+        "SPEAKER_00: Tere, see on meie koosolek ja ma räägin kõigepealt",
+        "SPEAKER_01: We are in the scenario and this is the plan",
+        "SPEAKER_01: The actual discussion is about what we have to do",
+        "SPEAKER_00: Aitäh, nüüd on kõik ja siis lõpetame",
+    ]
+    assert lines[1].startswith("[00:00:41.00 --> 00:01:20.00]")
+    assert sorted(p.name for p in cfg.archive.iterdir()) == ["mix.et.txt", "mix.txt", "mix.wav"]
+    assert sent == []
+
+
+_TWO_RUNS_ET_JSON = _segments(
+    (0, 40, "SPEAKER_00", "Tere, see on meie koosolek ja ma räägin kõigepealt"),
+    (40, 110, "SPEAKER_01", "we are in the stsenaarium and this is the plan"),
+    (110, 150, "SPEAKER_00", "Aitäh, nüüd on kõik ja siis räägime edasi"),
+    (150, 220, "SPEAKER_01", "the next topic is about what we have to do"),
+    (220, 260, "SPEAKER_00", "Aitäh, nüüd on kõik ja siis lõpetame"),
+)
+
+
+def test_two_english_runs_each_land_at_their_own_time(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path)
+    _touch(cfg.input / "mix.wav", 9_000.0)
+    cuts = {
+        "mix.en0": _segments((0.5, 70.5, "SPEAKER_07", "We are in the scenario and this is the plan")),
+        "mix.en1": _segments((0.5, 70.5, "SPEAKER_07", "The next topic is about what we have to do")),
+    }
+    runner, cut = _FakeProcess(jsons={"et": _TWO_RUNS_ET_JSON, "en": cuts}), _FakeCut()
+    assert _real_pass(cfg, tmp_path, ["et"], runner, [], cut=cut) == 0
+    assert cut.calls == [("mix.en0.wav", 39.5, 71.0), ("mix.en1.wav", 149.5, 71.0)]
+    lines = (cfg.inbox / "mix.txt").read_text(encoding="utf-8").splitlines()
+    assert lines[3] == "[00:02:30.00 --> 00:03:40.00] SPEAKER_01: The next topic is about what we have to do"
+
+
+def test_english_run_at_the_file_start_is_cut_from_zero(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path)
+    _touch(cfg.input / "mix.wav", 9_000.0)
+    et = _segments(
+        (0.2, 70, "SPEAKER_01", "we are in the stsenaarium and this is the plan"),
+        (70, 110, "SPEAKER_00", "Aitäh, nüüd on kõik ja siis lõpetame"),
+    )
+    en = _segments((0.5, 70.0, "SPEAKER_07", "We are in the scenario and this is the plan"))
+    runner, cut = _FakeProcess(jsons={"et": et, "en": en}), _FakeCut()
+    assert _real_pass(cfg, tmp_path, ["et"], runner, [], cut=cut) == 0
+    assert cut.calls == [("mix.en0.wav", 0.0, 70.5)]
+
+
+class _EnglishStageRefuses(_FakeProcess):
+    """et succeeds; the English re-transcription refuses the CPU."""
+
+    def __call__(self, argv: list[str], log_path: Path) -> int:
+        if Path(argv[3]).name == "en":
+            self.calls.append(argv)
+            log_path.write_text(
+                "GpuRequiredError: GPU REQUIRED: m would run on the CPU (device selection picked cpu);"
+                " STT_REQUIRE_GPU=1\n",
+                encoding="utf-8",
+            )
+            return 0
+        return super().__call__(argv, log_path)
+
+
+def test_gpu_refusal_in_the_english_stage_delivers_nothing_and_keeps_the_wav(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path)
+    _touch(cfg.input / "mix.wav", 9_000.0)
+    runner = _EnglishStageRefuses(jsons={"et": _ET_JSON})
+    assert _real_pass(cfg, tmp_path, ["et"], runner, []) == 1
+    assert len(runner.calls) == 2
+    assert list(cfg.inbox.iterdir()) == []
+    assert list(cfg.archive.iterdir()) == []
+    assert sorted(p.name for p in cfg.input.iterdir()) == [".autopilot", "mix.wav"]
+    assert list((cfg.input / ".autopilot").iterdir()) == []
+
+
+def test_error_in_the_english_stage_salvages_only_the_et_txt(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path)
+    _touch(cfg.input / "mix.wav", 9_000.0)
+    ok = _FakeProcess(jsons={"et": _ET_JSON})
+
+    def runner(argv: list[str], log_path: Path) -> int:
+        if Path(argv[3]).name == "en":
+            raise OSError("disk full")
+        return ok(argv, log_path)
+
+    assert (
+        run_pass(
+            cfg,
+            detector=lambda _p: [_r("et")],
+            dry_run=False,
+            runner=runner,
+            notify=lambda *_m: None,
+            lock_path=tmp_path / "lock",
+            cut=_FakeCut(),
+        )
+        == 1
+    )
+    assert [p.name for p in cfg.inbox.iterdir()] == ["mix.et.txt"]
+    leaked = [p for folder in (cfg.inbox, cfg.archive, cfg.input / "failed") for p in folder.rglob("mix.en0*")]
+    assert leaked == []
+
+
+@pytest.mark.parametrize(
+    "et_json",
+    [None, "{not json", _segments((0, 200, "SPEAKER_00", "Tere, see on meie koosolek ja ma räägin"))],
+    ids=["no-json", "broken-json", "no-english"],
+)
+def test_et_pass_without_english_runs_delivers_the_et_txt(tmp_path: Path, et_json: str | None) -> None:
+    cfg = _cfg(tmp_path)
+    _touch(cfg.input / "talk.wav", 9_000.0)
+    runner = _FakeProcess(jsons={"et": et_json} if et_json else {})
+    assert _real_pass(cfg, tmp_path, ["et"], runner, []) == 0
+    assert len(runner.calls) == 1
+    assert [p.name for p in cfg.inbox.iterdir()] == ["talk.txt"]
+
+
+def test_failed_english_pass_delivers_the_et_txt_and_fails_the_wav(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path)
+    _touch(cfg.input / "mix.wav", 9_000.0)
+    sent: list[tuple[str, str, str]] = []
+    runner = _FakeProcess(fail_routes=("en",), jsons={"et": _ET_JSON})
+    assert _real_pass(cfg, tmp_path, ["et"], runner, sent) == 1
+    assert [p.name for p in cfg.inbox.iterdir()] == ["mix.et.txt"]
+    assert "en exit 1 — CUDA out of memory" in (cfg.input / "failed" / "mix.error.log").read_text()
+
+
+def test_ambiguous_japanese_runs_both_routes_delivers_suffixed_txts_and_notifies(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path)
+    _touch(cfg.input / "mix.wav", 9_000.0)
+    runner, sent = _FakeProcess(jsons={"et": _ET_JSON}), list[tuple[str, str, str]]()
+    assert _real_pass(cfg, tmp_path, ["et", "ja"], runner, sent) == 0  # a 1-of-2 tie → both routes
+    assert len(runner.calls) == 2  # English runs in the et txt get no re-transcription on both routes
     assert sorted(p.name for p in cfg.inbox.iterdir()) == ["mix.en-ja.txt", "mix.et.txt"]
     assert "--preset" in runner.calls[1] and "large8gb" in runner.calls[1]
     assert [(title, priority) for title, _body, priority in sent] == [("stt autopilot BOTH ROUTES", "default")]
@@ -225,7 +505,7 @@ def test_failed_route_moves_wav_to_failed_and_keeps_partial_delivery(tmp_path: P
     cfg = _cfg(tmp_path)
     _touch(cfg.input / "mix.wav", 9_000.0)
     sent: list[tuple[str, str, str]] = []
-    assert _real_pass(cfg, tmp_path, ["de"], _FakeProcess(fail_routes=("en-ja",)), sent) == 1
+    assert _real_pass(cfg, tmp_path, ["et", "ja"], _FakeProcess(fail_routes=("en-ja",)), sent) == 1
     assert (cfg.input / "failed" / "mix.wav").exists()
     assert "en-ja exit 1 — CUDA out of memory" in (cfg.input / "failed" / "mix.error.log").read_text()
     assert sorted(p.name for p in cfg.inbox.iterdir()) == ["mix.et.txt"]
@@ -345,7 +625,7 @@ def test_model_load_failure_leaves_wavs_in_input(tmp_path: Path) -> None:
     )
     assert rc == 1
     assert (cfg.input / "a.wav").exists()
-    body = "FAILED LID model: CUDA init failed\nFiles stay in input/; the next pass retries."
+    body = "FAILED pre-check: CUDA init failed\nFiles stay in input/; the next pass retries."
     assert sent == [("stt autopilot FAILED", body, "high")]
 
 
@@ -360,7 +640,7 @@ class _CpuRefusingProcess(_FakeProcess):
         self.calls.append(argv)
         log_path.write_text(
             "🎧 Input duration: 2.0 minutes (from metadata)\n"
-            "GpuRequiredError: GPU REQUIRED: m would run on the CPU (GPU load failed: no CUDA device)\n",
+            "GpuRequiredError: GPU REQUIRED: m would run on the CPU (device selection picked cpu); STT_REQUIRE_GPU=1\n",
             encoding="utf-8",
         )
         return 0
@@ -377,7 +657,92 @@ def test_gpu_refusal_stops_the_pass_leaves_wavs_in_input_and_notifies(tmp_path: 
     assert list((cfg.input / ".autopilot").iterdir()) == []
     assert not (cfg.input / "failed").exists()
     assert [(title, prio) for title, _body, prio in sent] == [("stt autopilot STOPPED: no GPU", "urgent")]
-    assert "GPU load failed: no CUDA device" in sent[0][1]
+    assert sent[0][1] == (  # one "would run on the CPU": the route's own reason is not wrapped twice
+        "GPU REQUIRED: a.wav route et would run on the CPU (m: device selection picked cpu); STT_REQUIRE_GPU=1\n"
+        "Pass stopped; files stay in input/."
+    )
+
+
+def test_route_error_after_a_finished_route_salvages_its_txt(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path)
+    _touch(cfg.input / "a.wav", 9_000.0)
+
+    def runner(argv: list[str], log_path: Path) -> int:
+        if Path(argv[3]).name == "en-ja":
+            raise OSError("disk full")
+        return _FakeProcess()(argv, log_path)
+
+    sent: list[tuple[str, str, str]] = []
+    rc = run_pass(
+        cfg,
+        detector=lambda _p: [_r("et"), _r("ja")],  # a 1-of-2 tie → both routes
+        dry_run=False,
+        runner=runner,
+        notify=lambda *m: sent.append(m),
+        lock_path=tmp_path / "lock",
+    )
+    assert rc == 1
+    assert (cfg.inbox / "a.et.txt").read_text() == "et"
+    assert (cfg.archive / "a.et.txt").read_text() == "et"
+    assert (cfg.input / "failed" / "a.wav").exists()
+    assert list((cfg.input / ".autopilot").iterdir()) == []
+
+
+def _killed_hold(cfg: AutopilotConfig) -> None:
+    """What a kill mid-wav leaves: the wav, route et finished, route en-ja still running."""
+    hold = cfg.input / ".autopilot" / "a"
+    (hold / "et" / "processed").mkdir(parents=True)
+    (hold / "en-ja").mkdir()
+    (hold / "a.wav").write_bytes(b"x")
+    (hold / "et" / "processed" / "a.txt").write_text("et", encoding="utf-8")
+
+
+def test_killed_pass_salvages_finished_txt(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path)
+    _killed_hold(cfg)
+    assert _real_pass(cfg, tmp_path, ["et"], _FakeProcess(), []) == 0
+    assert sorted(p.name for p in cfg.inbox.iterdir()) == ["a.et.txt"]
+    assert (cfg.archive / "a.et.txt").read_text() == "et"
+    assert (cfg.input / "failed" / "a.wav").exists()
+    assert "salvaged a.et.txt" in (cfg.input / "failed" / "a.error.log").read_text()
+    assert list((cfg.input / ".autopilot").iterdir()) == []
+
+
+def test_salvage_into_a_broken_archive_keeps_the_txt_and_never_wedges(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path)
+    _killed_hold(cfg)
+    cfg.archive.chmod(0o555)
+    try:
+        assert _real_pass(cfg, tmp_path, ["et"], _FakeProcess(), []) == 0  # raised PermissionError before
+        assert _real_pass(cfg, tmp_path, ["et"], _FakeProcess(), []) == 0
+    finally:
+        cfg.archive.chmod(0o755)
+    assert (cfg.input / "failed" / "a.et.txt").read_text() == "et"
+    assert "a.et.txt: delivery failed" in (cfg.input / "failed" / "a.error.log").read_text()
+    assert list((cfg.input / ".autopilot").iterdir()) == []
+    assert sorted(p.name for p in cfg.inbox.iterdir()) == ["a.et.txt"]  # one copy, not one per tick
+
+
+def test_failed_route_txt_is_dropped_before_a_later_error(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path)
+    _touch(cfg.input / "a.wav", 9_000.0)
+    failing = _FakeProcess(exit_code=1)  # writes a txt, then exits non-zero
+
+    def runner(argv: list[str], log_path: Path) -> int:
+        if Path(argv[3]).name == "en-ja":
+            raise OSError("disk full")
+        return failing(argv, log_path)
+
+    run_pass(
+        cfg,
+        detector=lambda _p: [_r("et"), _r("ja")],  # a 1-of-2 tie → both routes
+        dry_run=False,
+        runner=runner,
+        notify=lambda *_m: None,
+        lock_path=tmp_path / "lock",
+    )
+    assert list(cfg.inbox.iterdir()) == []
+    assert (cfg.input / "failed" / "a.wav").exists()
 
 
 def test_route_summary_reports_devices_and_speed(tmp_path: Path) -> None:
@@ -433,7 +798,7 @@ def test_gpu_refusal_on_second_route_delivers_nothing(tmp_path: Path) -> None:
     cfg = _cfg(tmp_path)
     _touch(cfg.inbox / "a.wav", 9_000.0)
     runner, sent = _SecondRouteRefuses(), list[tuple[str, str, str]]()
-    assert _real_pass(cfg, tmp_path, ["et", "en", "xx"], runner, sent) == 1  # no majority → both routes
+    assert _real_pass(cfg, tmp_path, ["et", "ja"], runner, sent) == 1  # a 1-of-2 tie → both routes
     assert len(runner.calls) == 2
     assert sorted(p.name for p in cfg.inbox.iterdir()) == []
     assert sorted(p.name for p in cfg.archive.iterdir()) == []
@@ -444,14 +809,26 @@ def test_marker_needs_the_exception_prefix_not_just_the_words(tmp_path: Path) ->
     log = tmp_path / "et.log"
     log.write_text("Processing /in/GPU REQUIRED: notes.wav\nFailed to process x: ValueError\n", encoding="utf-8")
     assert _grep_marker(log) == ""
-    log.write_text("backend.exceptions.GpuRequiredError: GPU REQUIRED: m would run on the CPU (x)\n", encoding="utf-8")
-    assert _grep_marker(log) == "m would run on the CPU (x)"
+    log.write_text(
+        "backend.exceptions.GpuRequiredError: GPU REQUIRED: m would run on the CPU (x (y)); STT_REQUIRE_GPU=1\n",
+        encoding="utf-8",
+    )
+    assert _grep_marker(log) == "m: x (y)"
 
 
 def test_route_subprocess_gets_stt_require_gpu(tmp_path: Path) -> None:
     log = tmp_path / "env.log"
-    code = run_subprocess([sys.executable, "-c", "import os; print(os.environ['STT_REQUIRE_GPU'])"], log)
-    assert (code, log.read_text().strip()) == (0, "1")
+    argv = [sys.executable, "-c", "import os; print(os.environ['STT_REQUIRE_GPU'])"]
+    assert (run_subprocess(argv, log, base_env={}), log.read_text().strip()) == (0, "1")
+
+
+def test_diarizing_route_refuses_when_torch_has_no_cuda(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path)
+    with pytest.raises(GpuRequiredError, match="diarization would run on the CPU"):
+        require_diarize_cuda(cfg, cuda_available=lambda: False)
+    require_diarize_cuda(cfg, cuda_available=lambda: True)
+    no_diarize = replace(cfg, routes={k: replace(r, diarize=False) for k, r in cfg.routes.items()})
+    require_diarize_cuda(no_diarize, cuda_available=lambda: False)
 
 
 def test_lid_scorer_refuses_a_cpu_selection_before_loading() -> None:
