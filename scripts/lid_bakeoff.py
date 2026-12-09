@@ -16,7 +16,11 @@ import tomllib
 from collections import defaultdict
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from math import ceil
 from pathlib import Path
+from typing import Any
+
+import numpy as np
 
 from backend.autopilot import (
     DEFAULT_CONFIG_PATH,
@@ -24,12 +28,13 @@ from backend.autopilot import (
     AutopilotConfig,
     MixedConfig,
     load_config,
+    read_slice,
     route_argv,
     run_subprocess,
     wav_duration,
 )
 from backend.components import PROCESSED_FOLDER_NAME
-from backend.language_runs import Run, Segment, language_runs
+from backend.language_runs import Run, Segment, _absorb_islands, _merge, language_runs
 
 LOGGER = logging.getLogger("lid_bakeoff")
 CACHE = REPO / "logs" / "lid_bakeoff"
@@ -37,6 +42,11 @@ EDGE_TRIM_S = 30.0
 MIN_CORRECT = 0.9
 FALSE_JA_CAP_S = 30.0
 NO_LABEL = "-"
+WINDOW_S = 30.0
+MIN_SPEECH_SHARE = 0.15
+RUN_JA_PROB = 0.5
+LID_MODEL = "Systran/faster-whisper-large-v3"
+LID_LANGUAGES = ("et", "en", "ja")
 
 Approach = Callable[[Path, Sequence[Segment]], list[Run]]
 Runner = Callable[[list[str], Path], int]
@@ -170,8 +180,116 @@ def et_segments(wav: Path, cfg: AutopilotConfig, runner: Runner = run_subprocess
     return json.loads(out.read_text(encoding="utf-8"))["segments"]
 
 
+def smooth(runs: Sequence[Run], min_island_s: float, min_run_s: float) -> list[Run]:
+    """Production smoothing over any label set: islands join their longer neighbour, short non-et runs become et."""
+    absorbed = _absorb_islands(_merge(list(runs)), min_island_s)
+    short = [Run("et", r.start, r.end) if r.lang != "et" and r.end - r.start < min_run_s else r for r in absorbed]
+    return _merge(short)
+
+
+def run_windows(run: Run, size: float = WINDOW_S) -> list[tuple[float, float]]:
+    """(start, length) windows tiling ``run``; the last one may be shorter."""
+    starts = [run.start + i * size for i in range(ceil((run.end - run.start) / size))]
+    return [(start, min(size, run.end - start)) for start in starts]
+
+
+def relabel(
+    runs: Sequence[Run], probs: dict[float, dict[str, float] | None], min_island_s: float, min_run_s: float
+) -> tuple[list[Run], list[Run]]:
+    """(window-level, run-level) relabelling of the et runs by audio LID; ``probs[start]`` None = window skipped.
+
+    Window-level: a window whose top language is ``ja`` becomes ``ja``. Run-level: an et run whose mean ``ja`` prob
+    over its scored windows exceeds ``RUN_JA_PROB`` becomes ``ja``. Both then take the same smoothing.
+    """
+    window: list[Run] = []
+    whole: list[Run] = []
+    for run in runs:
+        if run.lang != "et":
+            window.append(run)
+            whole.append(run)
+            continue
+        scored = [(start, length, probs[start]) for start, length in run_windows(run)]
+        for start, length, p in scored:
+            top = max(p.items(), key=lambda item: item[1])[0] if p else "et"
+            window.append(Run("ja" if top == "ja" else "et", start, start + length))
+        ja = [p["ja"] for _start, _length, p in scored if p]
+        whole.append(Run("ja" if ja and sum(ja) / len(ja) > RUN_JA_PROB else "et", run.start, run.end))
+    return smooth(window, min_island_s, min_run_s), smooth(whole, min_island_s, min_run_s)
+
+
+class RestrictedLid:
+    """large-v3 language ID ranked over ``LID_LANGUAGES`` only, probabilities renormalised over that set."""
+
+    def __init__(self, model_id: str = LID_MODEL) -> None:
+        self._model_id = model_id
+        self._model: Any = None
+
+    def __call__(self, audio: np.ndarray) -> dict[str, float]:
+        if self._model is None:
+            from faster_whisper import WhisperModel
+
+            from backend.transcribe import restrict_languages
+
+            try:
+                model = WhisperModel(self._model_id, device="cuda", compute_type="float16", local_files_only=True)
+            except Exception:
+                model = WhisperModel(self._model_id, device="cuda", compute_type="float16")
+            self._model = restrict_languages(model, LID_LANGUAGES)
+        _lang, _prob, ranked = self._model.detect_language(audio=audio, language_detection_segments=1)
+        total = sum(prob for _code, prob in ranked)
+        return {code: prob / total for code, prob in ranked}
+
+
+def speech_share(audio: np.ndarray) -> float:
+    from faster_whisper.vad import get_speech_timestamps
+
+    if not len(audio):
+        return 0.0
+    return sum(ts["end"] - ts["start"] for ts in get_speech_timestamps(audio)) / len(audio)
+
+
+def window_probs(
+    wav: Path,
+    runs: Sequence[Run],
+    scorer: Callable[[np.ndarray], dict[str, float]],
+    reader: Callable[[Path, float, float], np.ndarray] = read_slice,
+    share: Callable[[np.ndarray], float] = speech_share,
+) -> dict[float, dict[str, float] | None]:
+    """Audio LID per window of every et run; None where speech covers under ``MIN_SPEECH_SHARE`` of the window."""
+    out: dict[float, dict[str, float] | None] = {}
+    for run in runs:
+        if run.lang != "et":
+            continue
+        for start, length in run_windows(run):
+            audio = reader(wav, start, length)
+            out[start] = scorer(audio) if share(audio) >= MIN_SPEECH_SHARE else None
+    return out
+
+
+def _cached_window_probs(wav: Path, runs: Sequence[Run], cache: Path = CACHE) -> dict[float, dict[str, float] | None]:
+    path = cache / wav.stem / "b_windows.json"
+    if path.is_file():
+        return {float(start): p for start, p in json.loads(path.read_text(encoding="utf-8")).items()}
+    probs = window_probs(wav, runs, RestrictedLid())
+    path.write_text(json.dumps({str(start): p for start, p in probs.items()}), encoding="utf-8")
+    return probs
+
+
 def approaches(mixed: MixedConfig) -> dict[str, Approach]:
-    return {"a": lambda _wav, et: language_runs(et, mixed.min_island_seconds, mixed.min_run_seconds)}
+    island, min_run = mixed.min_island_seconds, mixed.min_run_seconds
+
+    def text_runs(et: Sequence[Segment]) -> list[Run]:
+        return language_runs(et, island, min_run)
+
+    def b(wav: Path, et: Sequence[Segment], level: int) -> list[Run]:
+        runs = text_runs(et)
+        return relabel(runs, _cached_window_probs(wav, runs), island, min_run)[level]
+
+    return {
+        "a": lambda _wav, et: text_runs(et),
+        "b": lambda wav, et: b(wav, et, 0),
+        "b-run": lambda wav, et: b(wav, et, 1),
+    }
 
 
 def _clock(seconds: float) -> str:

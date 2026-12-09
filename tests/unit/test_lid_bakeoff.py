@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from backend.autopilot import AutopilotConfig, RouteConfig
@@ -15,10 +16,16 @@ from scripts.lid_bakeoff import (
     et_segments,
     load_truth,
     parse_time,
+    relabel,
+    run_windows,
     runs_from_log,
     score_file,
     trim,
+    window_probs,
 )
+
+ET = {"et": 0.8, "en": 0.1, "ja": 0.1}
+JA = {"et": 0.2, "en": 0.1, "ja": 0.7}
 
 
 def _truth(*spans: Run, fully_labelled: bool = False) -> Truth:
@@ -150,3 +157,42 @@ def test_et_segments_raises_when_the_route_fails(tmp_path: Path) -> None:
     wav.write_bytes(b"")
     with pytest.raises(RuntimeError, match="et pass failed"):
         et_segments(wav, _cfg(tmp_path), lambda _argv, _log: 1, tmp_path / "cache")
+
+
+def test_run_windows_tile_the_run_with_a_short_tail() -> None:
+    assert run_windows(Run("et", 10.0, 85.0)) == [(10.0, 30.0), (40.0, 30.0), (70.0, 15.0)]
+
+
+def test_relabel_window_level_keeps_ja_stretches_of_a_minute_and_drops_lone_windows() -> None:
+    runs = [Run("et", 0.0, 300.0), Run("en", 300.0, 400.0)]
+    probs = {start: ET for start in range(0, 300, 30)} | {90: JA, 120: JA, 240: JA, 0: None}
+    window, _whole = relabel(runs, {float(k): v for k, v in probs.items()}, 30.0, 60.0)
+    assert window == [Run("et", 0.0, 90.0), Run("ja", 90.0, 150.0), Run("et", 150.0, 300.0), Run("en", 300.0, 400.0)]
+
+
+def test_relabel_run_level_needs_mean_ja_above_half() -> None:
+    runs = [Run("et", 0.0, 60.0), Run("en", 60.0, 200.0), Run("et", 200.0, 260.0)]
+    probs: dict[float, dict[str, float] | None] = {
+        0.0: {"ja": 0.9},
+        30.0: {"ja": 0.2},
+        200.0: {"ja": 0.6},
+        230.0: {"ja": 0.4},
+    }
+    _window, whole = relabel(runs, probs, 30.0, 60.0)  # means 0.55 and 0.5
+    assert whole == [Run("ja", 0.0, 60.0), Run("en", 60.0, 200.0), Run("et", 200.0, 260.0)]
+
+
+def test_window_probs_skips_low_speech_windows_and_non_et_runs() -> None:
+    scored: list[float] = []
+
+    def reader(_wav: Path, start: float, _length: float) -> np.ndarray:
+        return np.full(4, start, dtype=np.float32)
+
+    def scorer(audio: np.ndarray) -> dict[str, float]:
+        scored.append(float(audio[0]))
+        return JA
+
+    runs = [Run("et", 0.0, 60.0), Run("en", 60.0, 120.0)]
+    probs = window_probs(Path("x.wav"), runs, scorer, reader, share=lambda audio: 0.1 if audio[0] == 0.0 else 0.15)
+    assert probs == {0.0: None, 30.0: JA}
+    assert scored == [30.0]
