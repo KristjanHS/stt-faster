@@ -1,6 +1,6 @@
 """LID bake-off: score an approach's language runs against hand-labelled spans.
 
-Rule and approaches: docs/plans/2026-12-09-language-modes.md Stage 1. Truth TOMLs and the et-pass cache stay untracked.
+Truth TOMLs and the et-pass cache stay untracked.
 """
 
 from __future__ import annotations
