@@ -32,12 +32,10 @@ Claude Code wrote most of this code from written plans, and I reviewed what it p
 <!-- agentic-stats:start -->
 | Metric | Value | Definition |
 |---|---|---|
-| Tests | 388 | static count: lines matching `^\s*(async\s+)?def test_` in `test_*.py`, `*/test_*.py`, `*_test.py` at HEAD, excl. `.claude`; `.each`/parametrized cases count once |
+| Tests | 469 | static count: lines matching `^\s*(async\s+)?def test_` in `test_*.py`, `*/test_*.py`, `*_test.py` at HEAD, excl. `.claude`; `.each`/parametrized cases count once |
 | CI gates | 6 | workflows triggered on push / pull_request / merge_group; schedule- or dispatch-only ops jobs excluded |
-| Releases | 10 | git tags matching `v*` |
+| Releases | 9 | git tags matching `v*` excluding `v1.0.0` |
 | ADRs | — | not tracked |
-| Lines | 21158 | scc code lines (no blanks/comments) at HEAD, excl. docs/data formats, `.claude` |
-| In prod since | — | first production deploy (manual) |
 <!-- agentic-stats:end -->
 
 ## Tests
@@ -47,7 +45,7 @@ Claude Code wrote most of this code from written plans, and I reviewed what it p
 ## Limits
 
 - Unsigned installer. Smart App Control may block reopening the downloaded file, so update or remove through Start → Transcribe → Repair / Uninstall.
-- No releases after v1.2.7 (2026-11-15); new work goes to transcribe-offline.
+- No releases after v1.2.7; new work goes to transcribe-offline.
 - The Docker image has no models in it. Mount the speaker and RNNoise models read-only.
 
 ## License

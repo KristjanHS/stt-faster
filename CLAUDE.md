@@ -15,8 +15,7 @@ Batch speech-to-text pipeline built on `faster-whisper` (Estonian default, Engli
 | Test layout (unit / integration / e2e), commands, env vars, patterns | `docs/testing_approach.md` |
 | Transcription pipeline, faster-whisper models, presets, output layout | `docs/Transcription_solution.md` |
 | Pipeline stages (preprocess → variants → transcribe → postprocess) | `docs/stt_stages.md` |
-| Codex/agent operational rules + Codex-specific guardrails | `AGENTS.md`, `CODEX_RULES.md` |
-| Cursor-specific rules (rule per `.mdc` file) | `.cursor/rules/` |
+| Agent operational rules | `AGENTS.md` |
 
 ## Critical Rules
 

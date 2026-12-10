@@ -38,8 +38,6 @@ How to work safely and correctly in this repo. Follow unless a human overrides.
   risks/mitigations.  
 - Fixing tests: state expected vs actual, then decide whether to change test or code.  
 - JSON schemas: run `jsonlint` before editing; validate after changes.  
-- Editing `.cursor/rules`: study existing files; keep header fields (`description`, `type`, `globs`, `alwaysApply`),
-  valid YAML, and bullet content.  
 - No summary/overview files (e.g., `TASK_SUMMARY.md`); keep end summaries in chat unless explicitly asked.  
 
 ## Etiquette  
