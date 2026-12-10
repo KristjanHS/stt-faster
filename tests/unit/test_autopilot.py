@@ -710,6 +710,7 @@ def test_killed_pass_salvages_finished_txt(tmp_path: Path) -> None:
     assert list((cfg.input / ".autopilot").iterdir()) == []
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="root ignores the read-only archive, so delivery never fails")
 def test_salvage_into_a_broken_archive_keeps_the_txt_and_never_wedges(tmp_path: Path) -> None:
     cfg = _cfg(tmp_path)
     _killed_hold(cfg)
