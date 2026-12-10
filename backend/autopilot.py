@@ -109,7 +109,7 @@ def top_level_wavs(folder: Path) -> list[Path]:
 
 
 def stable_wavs(folder: Path, now: float, stable_seconds: float) -> list[Path]:
-    """Wavs whose mtime is at least ``stable_seconds`` old (inbox finished syncing)."""
+    """Wavs whose mtime is at least ``stable_seconds`` old (the file finished arriving in the inbox)."""
     return [p for p in top_level_wavs(folder) if now - p.stat().st_mtime >= stable_seconds]
 
 
