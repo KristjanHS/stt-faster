@@ -107,7 +107,7 @@ Supported audio formats: `.wav`, `.mp3`, `.m4a`, `.flac`, `.ogg`, `.aac`.
 
 Results land next to the audio file:
 - Single-variant runs write `processed/<filename>.json` and `processed/<filename>.txt`.
-- Multi-variant runs create a timestamped folder (e.g. `2026-05-19T14-30-00/`) next to the audio, containing one `variant_NNN_<name>_<audio>.json` (and `.txt`) per variant plus a `run_meta.json` describing the run.
+- Multi-variant runs create a timestamped folder (e.g. `YYYY-MM-DDTHH-MM-SS/`) next to the audio, containing one `variant_NNN_<name>_<audio>.json` (and `.txt`) per variant plus a `run_meta.json` describing the run.
 - Failed inputs land in `failed/`.
 
 ## Requirements
