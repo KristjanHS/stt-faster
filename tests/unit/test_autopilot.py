@@ -66,11 +66,6 @@ variant = 52
 diarize = true
 num_speakers = 2
 
-[mixed]
-english_preset = "large8gb"
-min_island_seconds = 30
-min_run_seconds = 60
-
 [notify]
 ntfy_server = "https://ntfy.invalid"
 ntfy_topic  = "test-topic"
@@ -108,7 +103,7 @@ def test_config_loads_routes_and_code_map(tmp_path: Path) -> None:
     assert cfg.routes["en-ja"].preset == "large8gb"
     assert cfg.routes["et"].preset is None
     assert cfg.slice_positions == (0.25, 0.5, 0.75)
-    assert cfg.mixed == MixedConfig()  # a config without [mixed] runs these values
+    assert cfg.mixed == MixedConfig()  # a config without [mixed] runs the defaults
 
 
 def test_stable_wavs_skips_fresh_and_non_wav(tmp_path: Path) -> None:
