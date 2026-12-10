@@ -36,15 +36,59 @@ from backend.components import FolderScanner
 from backend.exceptions import GpuRequiredError
 from scripts.transcribe_manager import create_parser
 
-EXAMPLE = Path(__file__).resolve().parents[2] / "scripts" / "autopilot.example.toml"
+CONFIG_TOML = """
+[paths]
+inbox = "/srv/drop"
+input   = "/srv/input"
+archive = "/srv/archive"
+
+[ingest]
+stable_seconds = 120
+
+[detect]
+model = "small"
+slice_seconds = 30
+slice_positions = [0.25, 0.5, 0.75]
+min_prob = 0.5
+et_codes    = ["et", "fi"]
+en_ja_codes = ["en", "ja"]
+
+[route.et]
+language = "et"
+variant = 52
+diarize = true
+num_speakers = 2
+
+[route.en-ja]
+preset = "large8gb"
+language = "en+ja"
+variant = 52
+diarize = true
+num_speakers = 2
+
+[mixed]
+english_preset = "large8gb"
+min_island_seconds = 30
+min_run_seconds = 60
+
+[notify]
+ntfy_server = "https://ntfy.invalid"
+ntfy_topic  = "test-topic"
+"""
 JA = frozenset({"ja"})
 BOTH = ("et", "en-ja")
+
+
+def _load(tmp: Path) -> AutopilotConfig:
+    path = tmp / "autopilot.toml"
+    path.write_text(CONFIG_TOML, encoding="utf-8")
+    return load_config(path)
 
 
 def _cfg(tmp: Path) -> AutopilotConfig:
     for name in ("inbox", "input", "archive"):
         (tmp / name).mkdir()
-    cfg = load_config(EXAMPLE)
+    cfg = _load(tmp)
     return replace(cfg, inbox=tmp / "inbox", input=tmp / "input", archive=tmp / "archive")
 
 
@@ -58,13 +102,13 @@ def _r(lang: str, prob: float = 0.9) -> SliceResult:
     return SliceResult(0.0, lang, prob)
 
 
-def test_example_config_loads_routes_and_code_map() -> None:
-    cfg = load_config(EXAMPLE)
+def test_config_loads_routes_and_code_map(tmp_path: Path) -> None:
+    cfg = _load(tmp_path)
     assert cfg.code_routes == {"et": "et", "fi": "et", "en": "en-ja", "ja": "en-ja"}
     assert cfg.routes["en-ja"].preset == "large8gb"
     assert cfg.routes["et"].preset is None
     assert cfg.slice_positions == (0.25, 0.5, 0.75)
-    assert cfg.mixed == MixedConfig()  # a config without [mixed] runs the example's values
+    assert cfg.mixed == MixedConfig()  # a config without [mixed] runs these values
 
 
 def test_stable_wavs_skips_fresh_and_non_wav(tmp_path: Path) -> None:

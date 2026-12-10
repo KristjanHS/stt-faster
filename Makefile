@@ -9,8 +9,6 @@
 .PHONY: check unit integration e2e verify-variants
 # Audio
 .PHONY: preprocess-audio diarization-model rnnoise-model
-# Autopilot
-.PHONY: autopilot-install autopilot-status
 # Run log
 .PHONY: show-run show-runs
 # Reports
@@ -301,21 +299,6 @@ diarization-model:  # HF_HOME default matches scripts/windows/_transcribe.bat + 
 rnnoise-model:
 	.venv/bin/python scripts/prefetch_models.py --rnnoise-only
 
-autopilot-status:  # the scheduled pass now: current file + progress, queue, ETA (loop: watch -n 15 make -s autopilot-status)
-	@systemctl --user list-timers stt-autopilot.timer --no-pager --no-legend | awk '{print "next timer tick: " $$1, $$2, $$3}'
-	@echo "service: $$(systemctl --user is-active stt-autopilot.service || true)"
-	@.venv/bin/python scripts/transcribe_manager.py autopilot-status
-
-autopilot-install:  # needs ~/.config/stt-faster/autopilot.toml (template: scripts/autopilot.example.toml)
-	test -f "$$HOME/.config/stt-faster/autopilot.toml"
-	mkdir -p "$$HOME/.config/systemd/user"
-	for unit in stt-autopilot.service stt-autopilot.timer; do \
-		sed "s|@REPO@|$(CURDIR)|g" scripts/systemd/$$unit > "$$HOME/.config/systemd/user/$$unit"; \
-	done
-	systemctl --user daemon-reload
-	systemctl --user enable --now stt-autopilot.timer
-	loginctl enable-linger "$$USER"
-
 # Show run information by ID or latest if no ID provided
 show-run:
 	@if [ ! -x .venv/bin/python ]; then \
@@ -562,3 +545,5 @@ docker-unit:
 # Shared worktree/commit targets (syncwt, commit, commitwt) — keep at the BOTTOM so it
 # cannot become the default goal; `-include` so clones without dotfiles still work.
 -include $(HOME)/.config/make/worktree.mk
+# Machine-local extra targets, if this checkout has any (untracked).
+-include local.mk
