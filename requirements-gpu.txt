@@ -16,7 +16,7 @@ attrs==25.3.0
     # via
     #   aiohttp
     #   pytest-docker
-av==18.1.0
+av==18.1.1
     # via
     #   faster-whisper
     #   stt-faster

@@ -15,7 +15,7 @@ dependencies = [
     "huggingface-hub==1.2.1",
     "hf-xet==1.2.0",
     "tokenizers==0.23.2",
-    "av==18.1.0",
+    "av==18.1.1",
     "ffmpeg-python>=0.2.0,<1.0.0",
     "soundfile>=0.12.1,<0.14.0",
     "noisereduce>=3.0.0,<4.0.0",
