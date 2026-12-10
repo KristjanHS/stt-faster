@@ -158,12 +158,12 @@ docker compose -f docker/docker-compose.yml down
 
 ## CI/CD Integration
 
-The integration and E2E jobs in `.github/workflows/python-lint-test.yml` (run only under `act` on `workflow_dispatch` or `schedule`) start the dev/test Docker setup and run the tests from the host. They still wait for an `ollama` service that `docker-compose.yml` no longer defines, so they time out until that wait step is removed:
+The integration and E2E jobs in `.github/workflows/python-lint-test.yml` (run only under `act` on `workflow_dispatch` or `schedule`) start the dev/test Docker setup and run the tests from the host. `--wait` blocks until the `app` healthcheck passes:
 
 ```yaml
 # .github/workflows/python-lint-test.yml (integration job)
 - name: Build and start services
-  run: docker compose -f docker/docker-compose.yml up -d --build
+  run: docker compose -f docker/docker-compose.yml up -d --build --wait --wait-timeout 180
 - name: Run integration tests
   run: >-
     uv run -m pytest tests/integration -q --junitxml=reports/junit_integration.xml

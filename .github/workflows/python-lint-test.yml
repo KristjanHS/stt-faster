@@ -101,11 +101,7 @@ jobs:
       - name: Setup Python + uv (cached)
         uses: ./.github/actions/setup-uv
       - name: Build and start services
-        run: docker compose -f docker/docker-compose.yml up -d --build
-      - name: Wait for services to be ready
-        run: |
-          echo "Waiting for Ollama..."
-          timeout 180s bash -c 'until docker compose -f docker/docker-compose.yml exec -T ollama ollama list; do sleep 5; done'
+        run: docker compose -f docker/docker-compose.yml up -d --build --wait --wait-timeout 180
       - name: Prepare reports directories
         run: mkdir -p reports
       - name: Run integration tests
@@ -133,11 +129,7 @@ jobs:
       - name: Setup Python + uv (cached)
         uses: ./.github/actions/setup-uv
       - name: Build and start services
-        run: docker compose -f docker/docker-compose.yml up -d --build
-      - name: Wait for services to be ready
-        run: |
-          echo "Waiting for Ollama..."
-          timeout 180s bash -c 'until docker compose -f docker/docker-compose.yml exec -T ollama ollama list; do sleep 5; done'
+        run: docker compose -f docker/docker-compose.yml up -d --build --wait --wait-timeout 180
       - name: Prepare reports directories
         run: mkdir -p reports
       - name: Run E2E tests
