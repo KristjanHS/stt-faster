@@ -39,7 +39,7 @@ Claude Code wrote most of this code from written plans, and I reviewed what it p
 | Semgrep | [`semgrep.yml`](.github/workflows/semgrep.yml) | pull_request |
 | Security scans (pip-audit + Trivy) | [`trivy_pip-audit.yml`](.github/workflows/trivy_pip-audit.yml) | pull_request |
 
-CI gates: workflows triggered on push / pull_request / merge_group; schedule- or dispatch-only ops jobs excluded.
+CI gates: workflows triggered on push / pull_request / merge_group; schedule- or dispatch-only ops jobs excluded; one that runs only on push checks a change after it is pushed and cannot block it.
 <!-- agentic-stats:end -->
 
 ## Tests
