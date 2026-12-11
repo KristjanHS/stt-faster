@@ -30,12 +30,16 @@ make diarization-model
 Claude Code wrote most of this code from written plans, and I reviewed what it produced. The Windows build is where that mattered. The GUI died silently when started from its shortcut, because agent-written startup code called `isatty()` on a stream that `pythonw.exe` leaves as `None`. No test started the GUI without streams, so the fix added one that imports it with both set to `None`. The installer once sat forever on a download that looked finished: `hf-xet` had left range requests hung, so the file had its full length but still held zeros. Setup now kills a download that stops moving and retries it over plain HTTP. I ruled that the app never offers anything that needs a network connection, so speaker labelling ships always installed, from a pinned model checked by hash, with no access token. Earlier agent sessions also left debt, such as duplicated segment collectors and tests that cannot fail, which a cleanup pass is working through. The workflow and agent setup are in [claudeconf](https://github.com/KristjanHS/claudeconf).
 
 <!-- agentic-stats:start -->
-| Metric | Value | Definition |
+| CI gate | Workflow | Runs on |
 |---|---|---|
-| Tests | 469 | static count: lines matching `^\s*(async\s+)?def test_` in `test_*.py`, `*/test_*.py`, `*_test.py` at HEAD, excl. `.claude`; `.each`/parametrized cases count once |
-| CI gates | 6 | workflows triggered on push / pull_request / merge_group; schedule- or dispatch-only ops jobs excluded |
-| Releases | 9 | git tags matching `v*` excluding `v1.0.0` |
-| ADRs | — | not tracked |
+| CodeQL | [`codeql.yml`](.github/workflows/codeql.yml) | pull_request |
+| Meta linters (workflows, YAML, Dockerfiles) | [`meta-linters.yml`](.github/workflows/meta-linters.yml) | pull_request, push |
+| CI | [`python-lint-test.yml`](.github/workflows/python-lint-test.yml) | pull_request, push |
+| Security | [`security.yml`](.github/workflows/security.yml) | pull_request, push |
+| Semgrep | [`semgrep.yml`](.github/workflows/semgrep.yml) | pull_request |
+| Security scans (pip-audit + Trivy) | [`trivy_pip-audit.yml`](.github/workflows/trivy_pip-audit.yml) | pull_request |
+
+CI gates: workflows triggered on push / pull_request / merge_group; schedule- or dispatch-only ops jobs excluded.
 <!-- agentic-stats:end -->
 
 ## Tests
