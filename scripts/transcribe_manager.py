@@ -87,7 +87,7 @@ def create_parser() -> argparse.ArgumentParser:
         type=int,
         default=None,
         help=(
-            "Variant number to use (1-26). "
+            "Variant number to use (see docs/Transcription_solution.md). "
             "Default: 1 (no preprocessing + minimal transcription parameters). "
             "Mutually exclusive with --variants."
         ),

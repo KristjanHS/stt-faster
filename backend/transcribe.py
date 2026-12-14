@@ -18,10 +18,11 @@ export HF_HOME="$HOME/.cache/hf"
 export HF_HUB_CACHE="$HF_HOME/hub"
 export HF_XET_HIGH_PERFORMANCE=1
 
-# To run:
-python transcribe.py
+# To run (writes the transcript next to the audio file):
+python -m backend.transcribe /path/to/audio.wav
 """
 
+import argparse
 import copy
 import json
 import logging
@@ -1082,8 +1083,9 @@ def transcribe_and_save(
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
 
-    project_root = Path(__file__).resolve().parent.parent
-    input_audio_path = project_root / "UserData" / "RelMan.wav"
+    _parser = argparse.ArgumentParser(prog="python -m backend.transcribe")
+    _parser.add_argument("audio_path", type=Path, help="audio file; the .txt transcript is written next to it")
+    input_audio_path: Path = _parser.parse_args().audio_path
     output_text_path = input_audio_path.with_suffix(".txt")
 
     # Honor STT_DIARIZE / STT_NUM_SPEAKERS env vars (already exported by

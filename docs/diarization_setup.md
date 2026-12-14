@@ -40,7 +40,7 @@ The image carries no models. Mount the host's model repo dir read-only and point
 make diarization-model rnnoise-model
 docker run --rm \
   -v "$PWD/audio:/workspace" \
-  -v "${HF_HUB_CACHE:-${HF_HOME:-$HOME/.cache/huggingface}/hub}/models--pyannote-community--speaker-diarization-community-1:/models/diarization:ro" \
+  -v "${HF_HUB_CACHE:-${HF_HOME:-$HOME/.cache/hf}/hub}/models--pyannote-community--speaker-diarization-community-1:/models/diarization:ro" \
   -e STT_DIARIZATION_MODEL_DIR=/models/diarization/snapshots/8a527374977391da736e0daaef26855d949d9685 \
   -v "$PWD/models/sh.rnnn:/models/sh.rnnn:ro" \
   -e STT_PREPROCESS_RNNOISE_MODEL=/models/sh.rnnn \
@@ -50,7 +50,7 @@ docker run --rm \
 ## Runtime constraints
 
 - **`torchaudio>=2.8.0`** is required by `pyannote.audio==4.0.4`. The torch / torchaudio versions are pinned in the `cpu` / `cu130` extras of `pyproject.toml` (cu130 extra requires `>=2.11.0`); don't loosen them without first running the integration test (`make integration` or `pytest tests/integration/test_diarize_with_pyannote.py`). Default install is CPU; opt into GPU via `make use-gpu` (writes the gitignored `.stt-variant.local`) before `./run_uv.sh`.
-- Audio is **decoded in-process with PyAV** (`av==16.0.1`, bundles its own FFmpeg) and handed to pyannote via its tensor-input API. This sidesteps `torchcodec`'s requirement for FFmpeg-6 shared libraries on the host, so the pipeline is portable across Win + WSL + Docker without any system-FFmpeg version dance. A `torchcodec` import warning may fire once at process start — it's filtered, but if you see it through a stray logger config: it's safe to ignore on the tensor-input path.
+- Audio is **decoded in-process with PyAV** (`av==18.1.1`, bundles its own FFmpeg) and handed to pyannote via its tensor-input API. This sidesteps `torchcodec`'s requirement for FFmpeg-6 shared libraries on the host, so the pipeline is portable across Win + WSL + Docker without any system-FFmpeg version dance. A `torchcodec` import warning may fire once at process start — it's filtered, but if you see it through a stray logger config: it's safe to ignore on the tensor-input path.
 - pyannote runs sequentially **after** whisper. Both models are released and CUDA caches are flushed between loads (`del model` + `gc.collect()` + `torch.cuda.empty_cache()`), so peak VRAM stays bounded by the larger of the two — not the sum.
 - GPU is preferred but the existing GPU→CPU fallback in `backend/model_loader.py` handles boxes without CUDA; you'll see the same `[stt-faster] GPU unavailable, falling back to CPU` banner that whisper uses.
 
@@ -79,7 +79,7 @@ pyannote loaded but crashed on a specific file. This is per-file, not batch-leve
 
 community-1 needs roughly 2 GB VRAM on top of whisper at peak. If your card is tight (≤4 GB):
 
-- Use a smaller whisper preset (`en-distil`, `et-32`) — frees more headroom for pyannote.
+- Use a lighter whisper preset: `en-distil` is a smaller model, `et-32` runs whisper on the CPU.
 - Force CPU on the diarize stage by unsetting CUDA: `CUDA_VISIBLE_DEVICES= .venv/bin/python scripts/transcribe_manager.py process ...` runs both whisper and pyannote on CPU.
 - Run with `--no-diarize` if you don't need speaker labels for this particular batch.
 
@@ -89,7 +89,7 @@ If pyannote returns no diarization turns (silence, music, or sub-threshold speec
 
 If you're seeing this on audio that clearly contains speech, check:
 
-- Sample rate / channel count — pyannote handles a wide range but extreme cases (e.g. 8 kHz telephony) sometimes drop below detection threshold. Try the FFmpeg-pipeline variants (3-11) which resample to 16 kHz.
+- Sample rate / channel count — pyannote handles a wide range but extreme cases (e.g. 8 kHz telephony) sometimes drop below detection threshold.
 - `--num-speakers` matches the actual count. Forcing `--num-speakers 5` on a single-speaker file is unstable.
 
 ### Diarization is slow on long files

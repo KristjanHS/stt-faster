@@ -1,10 +1,9 @@
 # Audio Transcription: Technical Reference
 
-Batch audio transcription system with Estonian and multilingual Whisper models, featuring flexible variant configurations for preprocessing and transcription parameter optimization.
+Batch transcription of audio folders with Estonian and multilingual Whisper models.
 
 ## Overview
 
-The system provides automated batch transcription of audio files with:
 - **Multiple model presets** (Estonian fine-tuned, multilingual, fast/slow variants)
 - **Variant system** (16 pre-configured combinations of preprocessing and transcription parameters)
 - **Automatic file management** (processed/failed folder organization)
@@ -25,50 +24,41 @@ The system provides automated batch transcription of audio files with:
 | `ja-en-distil` | kotoba-tech/kotoba-whisper-bilingual-v1.0-faster | ~1.5GB | Japanese + English | Fast mixed EN/JA; pair with `--language en+ja` |
 | `et-32` | Estonian 32-bit | ~1.5GB | Estonian | CPU-optimized |
 
-**Caching**: All models use `snapshot_download()` for HuggingFace cache (`~/.cache/hf/hub/`). Download once, reuse forever.
+**Caching**: models download once into the Hugging Face cache, `$HF_HOME/hub`. The Windows and Docker wrappers use `~/.cache/hf`; set `HF_HOME` to the same path when you call the CLI directly.
 
 ## Variant System
 
-The variant system allows selecting from 16 pre-configured combinations of preprocessing steps and transcription parameters. This enables systematic comparison and optimization of transcription quality.
+A variant is a numbered combination of preprocessing and decoding parameters. `backend/variants/registry.py` defines 16. The default is variant 1. The Windows app uses variant 52.
 
-### Variant Categories
+Parameters that a variant does not set keep the faster-whisper defaults.
 
-**Transcription Presets:**
-- **`project`**: Project-specific defaults (optimized for Estonian)
-- **`industry`**: Industry-standard faster-whisper defaults
-- **`minimal`**: Minimal parameters, letting faster-whisper use internal defaults
-
-**Preprocessing Options:**
-- **No preprocessing**: Raw audio input
-- **FFmpeg pipeline**: Resampling, normalization, optional denoising
-- **Denoise only**: Light denoising with resampling
-- **Lightweight normalization**: Specialized steps (loudnorm_only, loudnorm_highpass, dynaudnorm)
-- **Custom preprocessing**: Advanced variants (12-16) with specialized pipelines
-
-### Available Variants (1-16)
-
-| # | Name | Preprocessing | Transcription | Description |
-|---|------|----------------|---------------|-------------|
-| 1 | `no_preprocessing` | None | Project defaults | Baseline with project config |
-| 2 | `noprep_minimal` | None | Minimal defaults | Baseline with minimal config |
-| 3 | `ffmpeg_only` | FFmpeg pipeline | Project defaults | Normalization only |
-| 4 | `denoise_only` | Denoise light | Project defaults | Denoising only |
-| 5 | `ffmpeg_minimal` | FFmpeg pipeline | Minimal defaults | Normalization + minimal config |
-| 6 | `full_minimal` | FFmpeg + denoise | Minimal defaults | Full preprocessing + minimal |
-| 7 | `baseline_raw_defaults` | None | Baseline | **No preprocessing, true baseline (raw whisper defaults, no parameter overrides)** |
-| 8 | `normonly_noparamtrans` | FFmpeg pipeline | Minimal | Normalization + minimal params |
-| 9 | `onlyden_noparamtrans` | Denoise light | Minimal | Denoising + minimal params |
-| 10 | `norm_highp_noparamtrans` | Loudnorm + highpass | Minimal | Lightweight normalization with highpass filter |
-| 11 | `norm_dynaud_noparamtrans` | Dynamic audio normalization | Minimal | Dynamic normalization (no loudnorm) |
-| 12-16 | Custom preprocessing | Various | Minimal | Advanced preprocessing pipelines (custom functions) |
-
-**Note**: Variant 7 is particularly useful for fast processing without VAD filtering. Variants 1-11 use declarative preprocessing steps, while variants 12-16 use custom preprocessing functions for specialized audio processing scenarios.
+| # | Preprocessing | Decoding overrides |
+|---|---------------|--------------------|
+| 1 | None | None |
+| 2 | None | VAD (silence filter) set to off, which is also the library default |
+| 36 | +1.1 dB and limiter | None |
+| 52 | +1.0 dB and limiter | None |
+| 42 | +1.1 dB and limiter | patience 1.2 |
+| 53 | +1.0 dB and limiter | patience 1.2 |
+| 43 | +1.0 dB and limiter | patience 1.3 |
+| 45 | +1.0 dB and limiter | beam 7, patience 1.2 |
+| 44 | +1.5 dB and limiter | beam 7, patience 1.2 |
+| 56 | +1.5 dB and limiter | beam 7, patience 1.2, repetition penalty 1.05 |
+| 57 | +1.5 dB and limiter | beam 7, patience 1.2, no repeated 2-grams |
+| 58 | +1.5 dB and limiter | beam 7, patience 1.2, length penalty 0.98 |
+| 60 | None | beam 7, patience 1.2 |
+| 61 | None | beam 7, patience 1.2, repetition penalty 1.05 |
+| 62 | None | beam 7, patience 1.2, no repeated 2-grams |
+| 63 | None | beam 7, patience 1.2, length penalty 0.98 |
 
 ## CLI Usage
 
 ### Basic Commands
 
 ```bash
+# Where the models are cached; `make diarization-model` puts the speaker model here
+export HF_HOME=~/.cache/hf
+
 # Process folder with default settings (Estonian model)
 .venv/bin/python scripts/transcribe_manager.py process /path/to/audio
 
@@ -85,7 +75,7 @@ The variant system allows selecting from 16 pre-configured combinations of prepr
 # Use different model preset
 .venv/bin/python scripts/transcribe_manager.py process /path/to/audio --preset large8gb
 
-# Force language detection
+# Force the language
 .venv/bin/python scripts/transcribe_manager.py process /path/to/audio --language et
 
 # Output format options (default: txt)
@@ -96,24 +86,24 @@ The variant system allows selecting from 16 pre-configured combinations of prepr
 .venv/bin/python scripts/transcribe_manager.py process /path/to/audio --no-diarize
 .venv/bin/python scripts/transcribe_manager.py process /path/to/audio --num-speakers 3
 
-# Use variant (NEW!)
-.venv/bin/python scripts/transcribe_manager.py process /path/to/audio --variant 7
-.venv/bin/python scripts/transcribe_manager.py process /path/to/audio --preset et-32 --variant 7 --language et
+# Use a variant
+.venv/bin/python scripts/transcribe_manager.py process /path/to/audio --variant 52
+.venv/bin/python scripts/transcribe_manager.py process /path/to/audio --preset et-32 --variant 52 --language et
 ```
 
 ### Command Options
 
 **`process` command:**
 - `input_folder` (required): Path to folder containing audio files
-- `--preset`: Model preset (`en-distil`, `large8gb`, `et-large`, `et-32`, `small`)
-- `--language`: Force language code (e.g., `en`, `et`); `multi` = per-segment auto-detect for mixed-language audio (e.g. English + Japanese). Auto-detect once (first 30 s) if not specified
+- `--preset`: Model preset (`et-large`, `et-32`, `en-distil`, `large8gb`, `ja-en-distil`, `small`)
+- `--language`: Force language code (e.g., `en`, `et`); `multi` = per-segment auto-detect for mixed-language audio (e.g. English + Japanese). If not specified: `et` on the `et-*` presets, otherwise auto-detected once (first 30 s)
 - `--output-format`: Output format (`txt`, `json`, `both`), default `txt`
 - `--diarize` / `--no-diarize`: Speaker diarization toggle, default `--diarize` (needs the local speaker model, `make diarization-model`; see [docs/diarization_setup.md](diarization_setup.md))
 - `--num-speakers N`: Expected speaker count, default `2`
-- `--variant`: Variant number (1-16), defaults to the standard configuration
+- `--variant`: Variant number from the table above, default `1`
 
 **Run history (`stt-faster db ...`):**
-- `db recent --limit N`: Show the most recent N runs in compact format
+- `db recent --limit N`: Show the most recent N runs (`--compact` for a short form)
 - `db show <run_id>`: Show full detail for a single run
 
 ## Architecture
@@ -126,10 +116,10 @@ The variant system allows selecting from 16 pre-configured combinations of prepr
    - Appends per-run metrics and statistics to the JSONL run log
 
 2. **Variant System** (`backend/variants/`)
-   - **`registry.py`**: Defines 16 built-in variants (1-11 use declarative steps, 12-16 use custom functions)
+   - **`registry.py`**: Defines the 16 variants
    - **`executor.py`**: Executes variants with preprocessing and transcription
-   - **`preprocess_steps.py`**: Composable preprocessing step system with support for: ffmpeg, denoise, resample, loudnorm_only, loudnorm_highpass, dynaudnorm, denoise_custom
-   - **`transcription_presets.py`**: Transcription configuration presets (project, industry, minimal)
+   - **`preprocess_steps.py`**: Preprocessing steps; `variant.py` lists the step types
+   - **`transcription_presets.py`**: Decoding configurations (project, minimal, baseline)
 
 3. **Transcription Engine** (`backend/transcribe.py`)
    - Core transcription function with metrics collection
@@ -158,7 +148,7 @@ Input Folder/
 
 ### Supported Formats
 
-- `.wav`, `.mp3`, `.m4a`, `.flac`, `.ogg`, `.wma`, `.aac`
+- `.wav`, `.mp3`, `.m4a`, `.flac`, `.ogg`, `.wma`, `.aac`, `.mp4`, `.mkv`
 
 ## Dependencies
 
@@ -186,7 +176,7 @@ A CPU-isolation canary (`tests/unit/test_no_transitive_cuda.py`) asserts `nvidia
 
 ### Windows app (GUI + installer)
 
-- `backend/gui.py`: `GUI_PROFILES` = Estonian→`et-large`, English→`en-distil`, Mixed EN/JA→`large8gb` + `--language en+ja` (per-segment detect limited to those codes; `multi` = all 99), all variant 52 like autopilot (+1.0 dB limiter); config + HF token in `%APPDATA%\stt-faster`.
+- `backend/gui.py`: `GUI_PROFILES` = Estonian→`et-large`, English→`en-distil`, Mixed EN/JA→`large8gb` + `--language en+ja` (per-segment detect limited to those codes; `multi` = all 99), all variant 52 like autopilot (+1.0 dB limiter); config in `%APPDATA%\stt-faster`.
 - `installer/setup_gui.py` fetches uv, source, deps, models, ffmpeg+ffprobe into `%LOCALAPPDATA%\stt-faster`; built by `installer/build_installer.bat`, shipped via `make release V=X.Y.Z` (CI attaches the exe).
 - GPU mode (Windows only; dev venvs stay explicit): `nvidia-smi` vs `MIN_GPU_DRIVER`/`MIN_GPU_VRAM_MIB` → `device=cuda` + `gpu-win` extra (cuBLAS/cuDNN wheels, no torch); a failed GPU job re-runs once on CPU.
 - Design history: `docs/plans/archive/2026-09-25-windows-installer-gui-design.md`.
@@ -237,17 +227,6 @@ Structured output with full metadata. The `speaker` field appears on each segmen
 ### Both Format
 Generates both `.txt` and `.json` files for the same audio file. Used by `compare_variants.bat` (with `--no-diarize`, since the downstream report generators consume JSON and don't need speaker labels per variant).
 
-## Validation
-
-✅ Estonian/English models load correctly  
-✅ Model caching works  
-✅ Files move to correct folders  
-✅ Run log tracking accurate  
-✅ Windows batch files functional  
-✅ Variant system integrated (16 variants: 1-11 declarative, 12-16 custom)  
-✅ All unit tests pass (103 tests)  
-✅ E2E test: 40min audio → 80sec processing → 96KB JSON  
-
 ## Performance
 
 Typical processing speeds:
@@ -258,7 +237,7 @@ Typical processing speeds:
 Speed varies based on:
 - Model preset (larger = slower)
 - Audio quality (preprocessing overhead)
-- Variant selection (minimal params = faster)
+- Variant selection
 - Hardware (CPU vs GPU)
 
 ## References
@@ -266,7 +245,3 @@ Speed varies based on:
 - [Estonian Model](https://huggingface.co/TalTechNLP/whisper-large-v3-turbo-et-verbatim)
 - [faster-whisper](https://github.com/SYSTRAN/faster-whisper)
 - [CTranslate2](https://github.com/OpenNMT/CTranslate2)
-
----
-
-**Status**: ✅ Production-ready | **Version**: 2.0 (with Variant System) | **Updated**: Dec 9, 2025 (Phase 4.0: Step types extended, variants 10-11 migrated to declarative)

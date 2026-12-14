@@ -33,11 +33,8 @@ ${YELLOW}Examples:${NC}
   # Process audio files in current directory
   ./scripts/transcribe-docker process ./audio --preset en-distil
   
-  # Process specific file
-  ./scripts/transcribe-docker process /path/to/audio.mp3 --preset large
-  
-  # List available models
-  ./scripts/transcribe-docker list-models
+  # List presets and options
+  ./scripts/transcribe-docker process --help
   
   # Show full help
   ./scripts/transcribe-docker --help

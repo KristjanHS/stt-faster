@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any, cast
 
@@ -912,3 +915,16 @@ class TestTranscribeAndSave:
         for call in captured_calls:
             assert call.get("diarize") is True
             assert call.get("num_speakers") == 4
+
+
+def test_module_run_without_audio_path_is_a_usage_error() -> None:
+    result = subprocess.run(
+        [sys.executable, "-m", "backend.transcribe"],
+        env={**os.environ, "HF_HUB_OFFLINE": "1"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 2
+    assert "the following arguments are required: audio_path" in result.stderr

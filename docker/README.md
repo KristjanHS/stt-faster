@@ -17,7 +17,7 @@ See [Main README](../README.md) for the project overview.
 ### **Dev/Test Docker** (this directory)
 
 **Location:** `docker/docker-compose.yml` + `docker/app.Dockerfile`  
-**Purpose:** Run tests in containers (used by CI and developers)  
+**Purpose:** Run tests in containers (used by developers and local `act` CI runs)  
 **Usage:** `make docker-back && make docker-unit`
 
 ---
@@ -30,20 +30,15 @@ See [Main README](../README.md) for the project overview.
 # Build the image
 docker build -t stt-faster:latest .
 
-# Use the wrapper script (recommended)
-./scripts/transcribe-docker process /path/to/audio --preset en-distil
+# Use the wrapper script (recommended); the audio folder must be inside the current directory
+./scripts/transcribe-docker process ./audio --preset en-distil
 
 # Or run directly
-docker run --rm -v $(pwd):/workspace stt-faster:latest process /workspace/audio.mp3
+docker run --rm -v "$(pwd):/workspace" -v ~/.cache/hf:/home/appuser/.cache/hf \
+  stt-faster:latest process /workspace/audio --no-diarize
 ```
 
-### Features
-
-- No Python installation required
-- No dependency management needed
-- Minimal image size (production deps only)
-- Models cached in `~/.cache/hf`
-- State persisted in `~/.local/share/stt-faster`
+The image has no speaker model. Without one in `~/.cache/hf`, add `--no-diarize`; to get speaker labels, see [diarization setup](../docs/diarization_setup.md#docker).
 
 ### Volume Mounts
 
@@ -51,7 +46,7 @@ docker run --rm -v $(pwd):/workspace stt-faster:latest process /workspace/audio.
 |-----------|----------------|---------|
 | `$(pwd)` | `/workspace` | Audio files to process |
 | `~/.cache/hf` | `/home/appuser/.cache/hf` | Whisper model cache |
-| `~/.local/share/stt-faster` | `/home/appuser/.local/share/stt-faster` | Transcription state DB |
+| `~/.local/share/stt-faster` | `/home/appuser/.local/share/stt-faster` | Run log (`runs.jsonl`) |
 
 ### Examples
 
@@ -59,10 +54,10 @@ docker run --rm -v $(pwd):/workspace stt-faster:latest process /workspace/audio.
 # Process all files in directory
 ./scripts/transcribe-docker process ./audio --preset en-distil
 
-# List available models
-./scripts/transcribe-docker list-models
+# List presets and options
+./scripts/transcribe-docker process --help
 
-# Show help
+# Show wrapper help
 ./scripts/transcribe-docker --help
 
 # Custom image name
@@ -76,14 +71,13 @@ STT_DOCKER_IMAGE=my-stt:v1 ./scripts/transcribe-docker process ./audio
 ### Purpose
 
 - Run integration tests in isolated containers
-- Test Dockerfile builds in CI
 - Consistent test environment across machines
 
 ### Files
 
 ```
 docker/
-├── docker-compose.yml   # Dev/test services (app only, no Ollama)
+├── docker-compose.yml   # Dev/test services (app only)
 ├── app.Dockerfile       # Dev/test image (includes test deps)
 └── README.md            # This file
 ```
@@ -126,33 +120,10 @@ docker compose -f docker/docker-compose.yml down
 | Feature | Production (`../Dockerfile`) | Dev/Test (`docker-compose.yml`) |
 |---------|------------------------------|--------------------------------|
 | **Dependencies** | Production only | Includes test deps |
-| **Purpose** | End users | CI and developers |
+| **Purpose** | End users | Developers, local `act` CI |
 | **Entrypoint** | `transcribe_manager.py` | `backend.main` (keepalive) |
 | **Volumes** | User audio files | Backend/tests/logs (live reload) |
 | **Size** | Minimal | Larger (test tools) |
-
----
-
-## Architecture Notes
-
-### Why Two Dockerfiles?
-
-1. **Production (`../Dockerfile`):**
-   - Optimized for end users
-   - Minimal dependencies (no pytest, no dev tools)
-   - Clear entrypoint for transcription
-   - Small image size
-
-2. **Dev/Test (`app.Dockerfile`):**
-   - Includes test dependencies
-   - Mounts source code for live reload
-   - Used by CI/CD pipelines
-   - Runs `backend.main` keepalive
-
-### Removed: Ollama Service
-
-**Previous setup** included an Ollama container for LLM/RAG features.  
-**Current state:** Removed (not needed for pure transcription tool).
 
 ---
 
@@ -177,7 +148,7 @@ The integration and E2E jobs in `.github/workflows/python-lint-test.yml` (run on
 
 ```bash
 # Preferred for fast iteration
-.venv/bin/python scripts/transcribe_manager.py process ./audio
+HF_HOME=~/.cache/hf .venv/bin/python scripts/transcribe_manager.py process ./audio
 ```
 
 ### Test with Production Docker
@@ -200,7 +171,7 @@ make docker-unit
 
 ---
 
-## 🆘 Troubleshooting
+## Troubleshooting
 
 ### Production Docker
 
@@ -212,7 +183,8 @@ docker build -t stt-faster:latest .
 **Permission errors:**
 ```bash
 # Use user's UID/GID
-docker run --rm -u $(id -u):$(id -g) -v $(pwd):/workspace stt-faster:latest
+docker run --rm -u $(id -u):$(id -g) -v "$(pwd):/workspace" -v ~/.cache/hf:/home/appuser/.cache/hf \
+  stt-faster:latest process /workspace/audio --no-diarize
 ```
 
 **Model download fails:**
