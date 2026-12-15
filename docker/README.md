@@ -148,7 +148,7 @@ The integration and E2E jobs in `.github/workflows/python-lint-test.yml` (run on
 
 ```bash
 # Preferred for fast iteration
-HF_HOME=~/.cache/hf .venv/bin/python scripts/transcribe_manager.py process ./audio
+.venv/bin/python scripts/transcribe_manager.py process ./audio
 ```
 
 ### Test with Production Docker

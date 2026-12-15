@@ -33,7 +33,7 @@ jobs:
         uses: astral-sh/ruff-action@v1
         with:
           version: "0.12.9"
-          args: check --fix .
+          args: check .
       - name: Ruff formatting check
         uses: astral-sh/ruff-action@v1
         with:

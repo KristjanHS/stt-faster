@@ -14,7 +14,7 @@ From source on Linux or WSL2, with [uv](https://astral.sh/uv) installed:
 ```bash
 ./run_uv.sh
 make diarization-model
-HF_HOME=~/.cache/hf .venv/bin/python scripts/transcribe_manager.py process /path/to/folder
+.venv/bin/python scripts/transcribe_manager.py process /path/to/folder
 ```
 
 ## What it does
@@ -27,7 +27,15 @@ HF_HOME=~/.cache/hf .venv/bin/python scripts/transcribe_manager.py process /path
 
 ## How it was built
 
-Claude Code wrote most of this code from written plans, and I reviewed what it produced. The Windows build is where that mattered. The GUI died silently when started from its shortcut, because agent-written startup code called `isatty()` on a stream that `pythonw.exe` leaves as `None`. No test started the GUI without streams, so the fix added one that imports it with both set to `None`. The installer once sat forever on a download that looked finished: `hf-xet` had left range requests hung, so the file had its full length but still held zeros. Setup now kills a download that stops moving and retries it over plain HTTP. I ruled that the app never offers anything that needs a network connection, so speaker labelling ships always installed, from a pinned model checked by hash, with no access token. Earlier agent sessions also left debt, such as duplicated segment collectors and tests that could not fail. A later cleanup pass removed both. The workflow and agent setup are in [claudeconf](https://github.com/KristjanHS/claudeconf).
+Claude Code wrote most of this code from written plans, and I reviewed what it produced. The Windows build is where that mattered:
+
+- **GUI crash.** The GUI died silently when started from its shortcut, because agent-written startup code called `isatty()` on a stream that `pythonw.exe` leaves as `None`. No test started the GUI without streams, so the fix added one that imports it with both set to `None`: `test_gui_module_imports_without_stdout_or_stderr` in [tests/unit/test_gui.py](tests/unit/test_gui.py).
+- **Stuck download.** The installer once sat forever on a download that looked finished: `hf-xet` had left range requests hung, so the file had its full length but still held zeros. Setup now kills a download that stops moving and retries it over plain HTTP.
+- **No network features.** I ruled that the app never offers anything that needs a network connection, so speaker labelling ships always installed, from a pinned model checked by hash, with no access token.
+
+Earlier agent sessions also left debt, such as duplicated segment collectors and tests that could not fail. A later cleanup pass removed both.
+
+The workflow and agent setup are in [claudeconf](https://github.com/KristjanHS/claudeconf).
 
 <!-- agentic-stats:start -->
 | CI gate | Workflow | Runs on |

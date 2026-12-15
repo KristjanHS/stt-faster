@@ -14,7 +14,15 @@ Usage:
 
 import argparse
 import logging
+import os
 import sys
+
+from backend.config import HF_CACHE_DIR
+
+# huggingface_hub reads HF_HOME once, when first imported (by the imports below), so the
+# default is set here. HF_CACHE_DIR is HF_HOME from the shell or .env, else ~/.cache/hf:
+# the cache `make diarization-model` and the Windows bats use.
+os.environ.setdefault("HF_HOME", HF_CACHE_DIR)
 
 from backend.autopilot import DEFAULT_CONFIG_PATH, cmd_autopilot, cmd_autopilot_status
 from backend.cli.transcription_commands import cmd_process, configure_logging

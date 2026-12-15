@@ -26,7 +26,7 @@ Defaults: `--diarize` on, `--num-speakers 2`. Override either at the CLI (`--no-
 - **Windows app:** the installer fetches it; Start ▸ Transcribe ▸ Repair restores it.
 - **Dev (WSL/Linux):** `make diarization-model` (with `make rnnoise-model` for denoising). It downloads into the HF cache — `$HF_HUB_CACHE`, else `$HF_HOME/hub`, else `~/.cache/hf/hub` (the path the Windows bats read) — and a rerun downloads nothing.
 
-At run time the model resolves from `$STT_DIARIZATION_MODEL_DIR` if set, else the pinned snapshot in the HF cache of the running env — export `HF_HOME=~/.cache/hf` when calling the CLI directly (`backend/diarize/model.py::resolve_model_dir`).
+At run time the model resolves from `$STT_DIARIZATION_MODEL_DIR` if set, else the pinned snapshot in the HF cache of the running env (`backend/diarize/model.py::resolve_model_dir`). `transcribe_manager.py` sets `HF_HOME=~/.cache/hf` when it is unset, so it finds the model `make diarization-model` downloaded.
 
 ### Air-gapped machines
 
@@ -51,8 +51,8 @@ docker run --rm \
 
 - **`torchaudio>=2.8.0`** is required by `pyannote.audio==4.0.4`. The torch / torchaudio versions are pinned in the `cpu` / `cu130` extras of `pyproject.toml` (cu130 extra requires `>=2.11.0`); don't loosen them without first running the integration test (`make integration` or `pytest tests/integration/test_diarize_with_pyannote.py`). Default install is CPU; opt into GPU via `make use-gpu` (writes the gitignored `.stt-variant.local`) before `./run_uv.sh`.
 - Audio is **decoded in-process with PyAV** (`av==18.1.1`, bundles its own FFmpeg) and handed to pyannote via its tensor-input API. This sidesteps `torchcodec`'s requirement for FFmpeg-6 shared libraries on the host, so the pipeline is portable across Win + WSL + Docker without any system-FFmpeg version dance. A `torchcodec` import warning may fire once at process start — it's filtered, but if you see it through a stray logger config: it's safe to ignore on the tensor-input path.
-- pyannote runs sequentially **after** whisper. Both models are released and CUDA caches are flushed between loads (`del model` + `gc.collect()` + `torch.cuda.empty_cache()`), so peak VRAM stays bounded by the larger of the two — not the sum.
-- GPU is preferred but the existing GPU→CPU fallback in `backend/model_loader.py` handles boxes without CUDA; you'll see the same `[stt-faster] GPU unavailable, falling back to CPU` banner that whisper uses.
+- pyannote runs **after** whisper, in the same process. The whisper model stays loaded while pyannote runs (`transcribe()` in `backend/transcribe.py` keeps it in scope through the diarize call), so peak VRAM is whisper's plus pyannote's. pyannote's own CUDA cache is freed when it finishes (`_release_cuda()` in `backend/diarize/pyannote_runner.py`).
+- GPU is preferred. Without CUDA the log says `Diarization pipeline on CPU (no CUDA available)`; if the GPU run fails, it logs a warning and retries on the CPU (`backend/diarize/pyannote_runner.py`).
 
 ## Troubleshooting
 
@@ -77,7 +77,7 @@ pyannote loaded but crashed on a specific file. This is per-file, not batch-leve
 
 ### GPU OOM (CUDA out of memory)
 
-community-1 needs roughly 2 GB VRAM on top of whisper at peak. If your card is tight (≤4 GB):
+pyannote needs VRAM on top of whisper's, because whisper stays loaded while it runs (see Runtime constraints). How much has not been measured. If your card is tight (≤4 GB):
 
 - Use a lighter whisper preset: `en-distil` is a smaller model, `et-32` runs whisper on the CPU.
 - Force CPU on the diarize stage by unsetting CUDA: `CUDA_VISIBLE_DEVICES= .venv/bin/python scripts/transcribe_manager.py process ...` runs both whisper and pyannote on CPU.
@@ -94,7 +94,7 @@ If you're seeing this on audio that clearly contains speech, check:
 
 ### Diarization is slow on long files
 
-community-1 is ~real-time on GPU and ~3-5× real-time on CPU. For batch runs of long files (1 hour+) on CPU-only machines, expect the diarize stage alone to take 10-20 minutes per file. Use `--no-diarize` if speaker labels aren't needed; the TXT output still gets timestamps.
+On GPU the diarize stage alone took 1.8 min for 44 min of audio and 4.6 min for 71 min, about 15–25× faster than real time (two runs on one CUDA machine, December 2026). CPU runs have not been timed; expect them to be much slower, so try one short file first. Use `--no-diarize` if speaker labels aren't needed; the TXT output still gets timestamps.
 
 ## See also
 
