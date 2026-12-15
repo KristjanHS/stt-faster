@@ -52,7 +52,7 @@ docker run --rm \
 - **`torchaudio>=2.8.0`** is required by `pyannote.audio==4.0.4`. The torch / torchaudio versions are pinned in the `cpu` / `cu130` extras of `pyproject.toml` (cu130 extra requires `>=2.11.0`); don't loosen them without first running the integration test (`make integration` or `pytest tests/integration/test_diarize_with_pyannote.py`). Default install is CPU; opt into GPU via `make use-gpu` (writes the gitignored `.stt-variant.local`) before `./run_uv.sh`.
 - Audio is **decoded in-process with PyAV** (`av==18.1.1`, bundles its own FFmpeg) and handed to pyannote via its tensor-input API. This sidesteps `torchcodec`'s requirement for FFmpeg-6 shared libraries on the host, so the pipeline is portable across Win + WSL + Docker without any system-FFmpeg version dance. A `torchcodec` import warning may fire once at process start — it's filtered, but if you see it through a stray logger config: it's safe to ignore on the tensor-input path.
 - pyannote runs **after** whisper, in the same process. The whisper model stays loaded while pyannote runs (`transcribe()` in `backend/transcribe.py` keeps it in scope through the diarize call), so peak VRAM is whisper's plus pyannote's. pyannote's own CUDA cache is freed when it finishes (`_release_cuda()` in `backend/diarize/pyannote_runner.py`).
-- GPU is preferred. Without CUDA the log says `Diarization pipeline on CPU (no CUDA available)`; if the GPU run fails, it logs a warning and retries on the CPU (`backend/diarize/pyannote_runner.py`).
+- GPU is preferred. Without CUDA the log says `Diarization pipeline on CPU (no CUDA available)`; if the GPU run fails, it logs a warning and retries on the CPU unless the GPU is required (`backend/diarize/pyannote_runner.py`).
 
 ## Troubleshooting
 

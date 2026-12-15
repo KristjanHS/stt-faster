@@ -40,7 +40,7 @@ _HF_PROBE = (
 
 
 def test_hf_home_defaults_to_dot_cache_hf_when_unset(tmp_path: Path) -> None:
-    env = {k: v for k, v in os.environ.items() if k not in ("HF_HOME", "HF_HUB_CACHE")}
+    env = {k: v for k, v in os.environ.items() if k not in ("HF_HOME", "HF_HUB_CACHE", "HUGGINGFACE_HUB_CACHE")}
     env["HOME"] = str(tmp_path)
     script = Path(__file__).resolve().parents[2] / "scripts" / "transcribe_manager.py"
 
